@@ -55,6 +55,12 @@ const AuthContext = createContext<AuthContextValue>({
   renameProfile: async () => {}
 })
 
+// Still holding a refresh token after a failed refresh means the server was
+// not reached; a rejection deletes it (client.ts refreshSession).
+async function hasStoredSession(slug: string): Promise<boolean> {
+  return (await SecureStore.getItemAsync(refreshTokenKey(slug)).catch(() => null)) !== null
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }): React.ReactElement {
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [profiles, setProfiles] = useState<SamithiProfile[]>([])
@@ -122,8 +128,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
           }
         }
 
+        // No reply (no signal, server unreachable) is not a sign-out: the
+        // token is kept, screens show "can't connect" and retry, and the first
+        // request that gets through refreshes the session. Only a rejection
+        // signs out, and refreshSession has then already deleted the token.
         const token = await refreshSession()
-        if (mounted) setStatus(token ? 'signedIn' : 'signedOut')
+        const kept = token !== null || (await hasStoredSession(active!.slug))
+        if (mounted) setStatus(kept ? 'signedIn' : 'signedOut')
       } catch {
         if (mounted) setStatus('signedOut')
       }
@@ -159,7 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     const stored = await SecureStore.getItemAsync(refreshTokenKey(slug)).catch(() => null)
     if (stored) {
       const token = await refreshSession()
-      if (token) { setStatus('signedIn'); return }
+      if (token || (await hasStoredSession(slug))) { setStatus('signedIn'); return }
     }
     setPendingProfile(target)
     setStatus('signedOut')

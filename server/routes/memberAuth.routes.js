@@ -11,7 +11,10 @@ const router = express.Router();
 // ── Tunables ─────────────────────────────────────────────────────
 const ENROLL_TOKEN_TTL = '10m';
 const ACCESS_TOKEN_TTL = '15m';
-const REFRESH_TOKEN_DAYS = 30;
+// A member stays signed in until they sign out, the office disables their app
+// access or resets their PIN, or the app goes unused for a whole year. The year
+// restarts every time the app refreshes its session (each open).
+const REFRESH_TOKEN_DAYS = 365;
 const MAX_PIN_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
 
@@ -164,7 +167,10 @@ router.post('/login', authLimiter, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// POST /api/v1/member-auth/refresh — rotate the refresh token
+// POST /api/v1/member-auth/refresh — new access token; the refresh token is kept
+// and its expiry pushed out. It is not rotated: with rotation, a reply lost on a
+// weak connection left the phone holding a spent token, and its next open
+// signed the member out.
 router.post('/refresh', async (req, res, next) => {
   try {
     const { refresh_token } = req.body;
@@ -185,10 +191,12 @@ router.post('/refresh', async (req, res, next) => {
     const enabled = row.app_enabled === null || Number(row.app_enabled) === 1;
     if (!active || !enabled) return res.status(401).json({ error: 'Session expired. Please log in again.' });
 
-    // Rotation: the presented token is spent whether or not anything else fails
-    await pool.query('UPDATE member_refresh_tokens SET revoked_at = NOW() WHERE id = ?', [row.id]);
-    const refreshToken = await issueRefreshToken(pool, row.member_id);
-    res.json({ success: true, token: signAccessToken(row.member_id, req.tenant), refresh_token: refreshToken });
+    await pool.query(
+      'UPDATE member_refresh_tokens SET expires_at = DATE_ADD(NOW(), INTERVAL ? DAY) WHERE id = ?',
+      [REFRESH_TOKEN_DAYS, row.id]
+    );
+    // Same token back, so app builds that store whatever arrives keep working
+    res.json({ success: true, token: signAccessToken(row.member_id, req.tenant), refresh_token: String(refresh_token) });
   } catch (err) { next(err); }
 });
 

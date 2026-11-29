@@ -639,6 +639,18 @@ async function announcementMinutes(pool) {
   }
 }
 
+// 023 — member app sessions last a year from last use instead of 30 days
+// (memberAuth.routes.js). Live sessions get the new length now, and so do
+// sessions that lapsed in the last 90 days without being revoked: those phones
+// still hold their token and would otherwise land on the PIN screen.
+async function memberSessionsYear(pool) {
+  await pool.query(`UPDATE member_refresh_tokens
+    SET expires_at = DATE_ADD(NOW(), INTERVAL 365 DAY)
+    WHERE revoked_at IS NULL
+      AND expires_at > DATE_SUB(NOW(), INTERVAL 90 DAY)
+      AND expires_at < DATE_ADD(NOW(), INTERVAL 365 DAY)`);
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -659,5 +671,6 @@ module.exports = [
   { id: '019_announcement_show_until', up: announcementShowUntil },
   { id: '020_officers', up: officers },
   { id: '021_meeting_records', up: meetingRecords },
-  { id: '022_announcement_minutes', up: announcementMinutes }
+  { id: '022_announcement_minutes', up: announcementMinutes },
+  { id: '023_member_sessions_year', up: memberSessionsYear }
 ];
