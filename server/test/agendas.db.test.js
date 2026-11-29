@@ -169,6 +169,23 @@ test('only the Secretary creates an agenda; a future date, time and venue are fi
   await me('kamal', 'PATCH', `/${mainId}/draft`, { meeting_time: '09:30' });
 });
 
+// A phone photo is hundreds of KB and arrives in many chunks; the society
+// must still be known when it has been read (testbed, 29 Nov 2026: "No
+// tenant context" on every real upload)
+test('a large real-world photo uploads', async () => {
+  const noise = Buffer.alloc(1600 * 1200 * 3);
+  for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
+  const jpg = await sharp(noise, { raw: { width: 1600, height: 1200, channels: 3 } }).jpeg({ quality: 92 }).toBuffer();
+  assert.ok(jpg.length > 500 * 1024, `photo is ${jpg.length} bytes`);
+  const form = new FormData();
+  form.append('client_ref', uuid());
+  form.append('photo', new Blob([jpg], { type: 'image/jpeg' }), 'big.jpg');
+  const r = await office('admin', 'POST', `/${mainId}/draft/pages`, form);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  const last = r.body.pages[r.body.pages.length - 1];
+  await office('admin', 'DELETE', `/${mainId}/draft/pages/${last.id}`);
+});
+
 test('an agenda has no audio and at most 20 pages', async () => {
   const audio = await me('kamal', 'POST', `/${mainId}/draft/audio/uploads`, { upload_id: uuid(), total_bytes: 100 });
   assert.strictEqual(audio.body.code, 'UNSUPPORTED_FOR_CATEGORY');

@@ -3,6 +3,7 @@ const multer = require('multer');
 const rateLimit = require('express-rate-limit');
 const { getPool } = require('../db');
 const minutes = require('../lib/minutes');
+const { keepTenant } = require('../middleware/tenant');
 const agendas = require('../lib/agendas');
 
 // Meeting Records routes shared by the member app (/me/meeting-records) and
@@ -37,7 +38,7 @@ function buildRoutes(resolveActor, { kind }) {
 
   const h = (fn) => async (req, res, next) => {
     try {
-      res.json(await fn(req, getPool(), req.tenant, req.actor));
+      res.json(await fn(req, getPool(req.tenant), req.tenant, req.actor));
     } catch (err) { next(err); }
   };
 
@@ -89,7 +90,7 @@ function buildRoutes(resolveActor, { kind }) {
   router.post(`/:id${ID}/draft/pages`, uploadLimiter, (req, res, next) => {
     // Permission before reading 10 MB of photo
     if (!req.actor.canPublish) return next(Object.assign(new Error('Only the Secretary can add pages'), { statusCode: 403, code: kind === 'member' ? 'NOT_SECRETARY' : 'NOT_PUBLISHER' }));
-    pageUpload.single('photo')(req, res, next);
+    keepTenant(pageUpload.single('photo'))(req, res, next);
   }, h((req, pool, t, actor) => minutes.addPage(pool, t, actor, req.params.id, {
     clientRef: req.body && req.body.client_ref,
     replacePageId: req.body && req.body.replace_page_id ? req.body.replace_page_id : null,

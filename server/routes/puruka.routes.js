@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const { getPool } = require('../db');
 const { memberAuthMiddleware } = require('../middleware/memberAuth');
+const { keepTenant } = require('../middleware/tenant');
 
 // Puruka (පුරුක) — community exchange platform. Members post goods/services/
 // food/farming items with up to 3 photos; buyers call/WhatsApp and settle
@@ -196,7 +197,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 // POST /api/v1/puruka — create (multipart: fields + up to 3 `photos`)
-router.post('/', upload.array('photos', 3), async (req, res, next) => {
+router.post('/', keepTenant(upload.array('photos', 3)), async (req, res, next) => {
   try {
     const pool = getPool();
     const { title, description, phone, location } = req.body;

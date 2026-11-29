@@ -23,4 +23,16 @@ function tenantMiddleware(req, res, next) {
   tenantContext.run({ slug }, next);
 }
 
-module.exports = { tenantMiddleware };
+// Multer finishes reading a multipart body in stream callbacks that run
+// outside the request's async context, so getPool() after an upload had no
+// society ("No tenant context" on every real photo; small bodies happened to
+// survive). Wrap any body parser like that: the next handler runs inside the
+// society's context again.
+function keepTenant(middleware) {
+  return (req, res, next) => middleware(req, res, (err) => {
+    if (!req.tenant) return next(err);
+    tenantContext.run({ slug: req.tenant }, () => next(err));
+  });
+}
+
+module.exports = { tenantMiddleware, keepTenant };
