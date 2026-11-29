@@ -1487,7 +1487,15 @@ export const en = {
   'mob.agWillNotify': 'Members will get a notice and a notification, and a reminder the evening before the meeting.',
   'mob.agWriteSuggestion': 'Add a suggestion…',
   'mob.noticeAgenda': 'Meeting agenda',
-  'mob.noticeAgendaReminder': 'Meeting tomorrow'
+  'mob.noticeAgendaReminder': 'Meeting tomorrow',
+  'mob.agPrepare': 'Prepare agendas',
+  'mob.agHubIntro': 'Photograph the agenda and publish it 7–10 days before the meeting. Members are notified and can suggest topics.',
+  'mob.agHubPublished': 'Published — upcoming meetings',
+  'mob.agHubNoneUpcoming': 'No published agenda for an upcoming meeting.',
+  'mob.hubDraftsGroup': 'Drafts — not published yet',
+  'mob.hubNoPagesYet': 'no pages yet',
+  'mob.hubOpenN': '{n} to answer',
+  'mob.hubOpening': 'Opening…'
 }
 
 export type TranslationKey = keyof typeof en

@@ -1490,5 +1490,13 @@ export const si: Partial<Record<TranslationKey, string>> = {
   'mob.agWillNotify': 'සාමාජිකයින්ට දැනුම්දීමක් ද, රැස්වීමට පෙර දින සවස මතක් කිරීමක් ද ලැබේ.',
   'mob.agWriteSuggestion': 'යෝජනාවක් එක් කරන්න…',
   'mob.noticeAgenda': 'රැස්වීම් න්‍යාය පත්‍රය',
-  'mob.noticeAgendaReminder': 'හෙට රැස්වීම'
+  'mob.noticeAgendaReminder': 'හෙට රැස්වීම',
+  'mob.agPrepare': 'න්‍යාය පත්‍ර සකසන්න',
+  'mob.agHubIntro': 'න්‍යාය පත්‍රය ඡායාරූප ගෙන රැස්වීමට දින 7–10කට පෙර ප්‍රකාශ කරන්න. සාමාජිකයින්ට දැනුම් දෙන අතර ඔවුන්ට මාතෘකා යෝජනා කළ හැක.',
+  'mob.agHubPublished': 'ප්‍රකාශිත — ඉදිරි රැස්වීම්',
+  'mob.agHubNoneUpcoming': 'ඉදිරි රැස්වීමක් සඳහා ප්‍රකාශිත න්‍යාය පත්‍රයක් නැත.',
+  'mob.hubDraftsGroup': 'කෙටුම්පත් — තවම ප්‍රකාශ කර නැත',
+  'mob.hubNoPagesYet': 'තවම පිටු නැත',
+  'mob.hubOpenN': 'පිළිතුරු දිය යුතු {n}',
+  'mob.hubOpening': 'විවෘත වෙමින්…'
 }
