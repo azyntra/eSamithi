@@ -1,6 +1,6 @@
 # eSamithi — Meeting Agendas (රැස්වීම් න්‍යාය පත්‍ර) Requirements
 
-**Status:** Draft for approval · **Date:** 29 November 2026
+**Status:** Approved 29 Nov 2026 · built (A1–A5), not yet deployed (§11.1) · **Date:** 29 November 2026
 **Owner:** Sachira · **Applies to:** `server/` (API), `web/` (office web app and the desktop shell that loads it), `mobile/` (member app, runtimes 1.6.1 and 1.7.0)
 **Visual mockups:** <https://claude.ai/artifact/BTCbah2tQpa8V9J3mjnZaj> (private until shared from its Share menu). Frames G1–G3 and G5 (members), S1–S5 (Secretary) and W1–W3 (office web) each cite their section here.
 **Builds on:** `MEETING-MINUTES-REQUIREMENTS.md`, which this document calls **MM**. Meeting Agendas reuses the minutes engine, so anything this document doesn't restate works exactly as described in MM.
@@ -805,6 +805,18 @@ Every phase can ship on its own. Nothing reaches `SAM-4217` (production) for tes
 | **A3** | Member app: Agendas tab, reader, suggestions, notice kinds, push routing, the Secretary hub section, the editor (details, pages, preview, publish, update) | OTA on **both** runtimes: 1.7.0 from `main`; 1.6.1 from `ota-1.6.1` (cherry-pick mobile changes, `fingerprint:compare` against 94324b87) |
 | **A4** | Home "Next meeting" card; the minutes editor's "agenda of this meeting" link; "Agenda of this meeting" in the minutes reader | OTA on both runtimes, plus web |
 | **A5** | Privacy page sentence, Feature Guide section, owner device test plan, first real agenda by the Secretary | Privacy page copy, docs |
+
+### 11.1 Delivery status (29 November 2026)
+
+| Phase | Status | Where |
+|---|---|---|
+| A0 | Approved 29 Nov 2026 | this document, the mockups |
+| A1 | Built and tested, **not deployed** | `6861245b`: migration 024, `server/lib/agendas.js`, category rules in `server/lib/minutes.js`, routes, hourly reminder in `server.js`; `server/test/agendas.db.test.js` (11 tests; all 70 DB tests pass) |
+| A2 | Built and tested, **not deployed** | `aa6ec110`: `AgendaList`, `MeetingLinksCard`, agenda-aware `ReportDetail` / `CommentsPanel` / `DraftEditor`, attendance chips; vitest 110/110, lint clean; a11y route added |
+| A3, A4 | Built, **not published** | `8a2389bb`: tabs, `ui/agendas.tsx`, reader, suggestions, hub, editor, notices, push routing, Home card, minutes → agenda link; typecheck, design gates and an Android export pass |
+| A5 | Privacy page updated in the repo (not yet copied to the server) | `deploy/prod/privacy/index.html` |
+
+To ship: deploy the API (A1) first, then the web, then the app update to **both** runtimes (1.7.0 from `main`; 1.6.1 from `ota-1.6.1` with the mobile commits cherry-picked), then copy the privacy page. Test on the testbed first (DEM-9361 / TES-5155), never on SAM-4217.
 
 **Order matters.** A1 must be live before A3, because the app needs `category` and the API's minutes default protects older apps. A2 and A3 can go in parallel once A1 is live.
 
