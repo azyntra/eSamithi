@@ -131,7 +131,9 @@ export function AttendancePage({ eventId, view, search, create = false, onNaviga
       />
 
       <div className="grid min-h-0 items-start gap-4 lg:grid-cols-[300px_1fr]">
-        <div className="grid min-h-0 gap-4">
+        {/* grid-cols-1 is minmax(0,1fr): a long mobile-staff name truncates
+            instead of widening this column under the register card. */}
+        <div className="grid min-h-0 min-w-0 grid-cols-1 gap-4">
           <EventList
             events={events.data ?? []}
             loading={events.isPending}
