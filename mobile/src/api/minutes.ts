@@ -8,6 +8,11 @@ import { api, photoUrl } from './client'
 
 const BASE = '/me/meeting-records'
 
+// Meeting Agendas share these endpoints (docs/MEETING-AGENDAS-REQUIREMENTS.md
+// §7): category 'agenda'; no category means minutes.
+export type Category = 'minutes' | 'agenda'
+export type Timing = 'upcoming' | 'today' | 'past'
+
 export interface MinutesRow {
   id: number
   title: string
@@ -19,6 +24,39 @@ export interface MinutesRow {
   has_audio: boolean
   comment_count: number
   open_comment_count: number
+  // Agendas only
+  meeting_time?: string | null
+  venue?: string | null
+  timing?: Timing
+  updated?: boolean
+  discussion_open?: boolean
+  has_minutes?: boolean
+}
+
+export interface NextMeeting {
+  id: number
+  title: string
+  meeting_date: string
+  meeting_time: string | null
+  venue: string | null
+  version_no: number
+  updated: boolean
+  comment_count: number
+  timing: Timing
+  days_until: number
+}
+
+export interface Discussion {
+  open: boolean
+  closes_at: string | null
+  closed_reason: 'closed' | 'meeting_passed' | null
+  reopened: boolean
+}
+
+export interface MeetingLinks {
+  minutes?: { id: number; title: string | null; published: boolean } | null
+  event?: { id: number; title: string; event_date: string; present: number } | null
+  agenda?: { id: number; title: string | null; published: boolean } | null
 }
 
 export interface MinutesPage {
@@ -42,6 +80,8 @@ export interface MinutesVersionSummary {
 export interface MinutesVersion extends MinutesVersionSummary {
   title: string
   meeting_date: string
+  meeting_time?: string | null
+  venue?: string | null
   page_count: number
   pages: MinutesPage[]
   pdf_url: string | null
@@ -51,14 +91,27 @@ export interface MinutesVersion extends MinutesVersionSummary {
 }
 
 export interface MinutesReport {
-  report: { id: number; latest_version_no: number | null; has_draft: boolean }
+  report: { id: number; category?: Category; latest_version_no: number | null; has_draft: boolean }
   version: MinutesVersion
   versions: MinutesVersionSummary[]
-  can: { publish: boolean; moderate: boolean; withdraw: boolean }
+  links?: MeetingLinks
+  agenda?: {
+    meeting_time: string | null
+    venue: string | null
+    first_published_at: string | null
+    last_updated_at: string | null
+    change_note: string | null
+    timing: Timing
+    discussion: Discussion
+  }
+  can: { publish: boolean; moderate: boolean; withdraw: boolean; discussion?: boolean; link?: boolean }
 }
 
 export interface MinutesDraft extends Omit<MinutesVersion, 'pages'> {
   report_id: number
+  category?: Category
+  warnings?: string[]
+  links?: MeetingLinks
   is_revision: boolean
   next_version_no: number
   pages: Array<MinutesPage & { rotation: number; client_ref: string }>
@@ -76,17 +129,30 @@ export interface MinutesComment {
   is_mine: boolean
   body: string | null
   version_no: number
-  status: 'open' | 'addressed'
+  status: 'open' | 'addressed' | 'noted'
   addressed_in_version_no: number | null
   created_at: string
   hidden: boolean
   deleted: boolean
 }
 
+type HubDraft = { report_id: number; title: string; meeting_date: string; meeting_time?: string | null; page_count: number; audio_ms: number | null; updated_at: string; is_revision: boolean }
+
 export interface SecretaryHub {
-  drafts: Array<{ report_id: number; title: string; meeting_date: string; page_count: number; audio_ms: number | null; updated_at: string; is_revision: boolean }>
+  // Minutes (the three fields every build reads)
+  drafts: HubDraft[]
   published: MinutesRow[]
   open_comments: number
+  // Agendas (servers from 29 Nov 2026)
+  agendas?: { drafts: HubDraft[]; upcoming: MinutesRow[]; recent_past: MinutesRow[]; open_suggestions: number }
+}
+
+export interface LinkCandidate {
+  id: number
+  title: string
+  date: string
+  same_date: boolean
+  linked_to: number | null
 }
 
 export const absolute = (path: string | null | undefined): string | null => (path ? photoUrl(path) : null)
@@ -99,7 +165,8 @@ export function errorCode(err: unknown): string | null {
 
 export const minutesKeys = {
   all: ['me', 'minutes'] as const,
-  list: (year?: number) => ['me', 'minutes', 'list', year ?? 'all'] as const,
+  list: (year?: number, category: Category = 'minutes', when?: 'upcoming' | 'past') => ['me', 'minutes', 'list', category, when ?? 'all', year ?? 'all'] as const,
+  next: ['me', 'minutes', 'next'] as const,
   report: (id: number, v?: number) => ['me', 'minutes', 'report', id, v ?? 'latest'] as const,
   comments: (id: number) => ['me', 'minutes', 'comments', id] as const,
   hub: ['me', 'minutes', 'hub'] as const,
@@ -109,10 +176,31 @@ export const minutesKeys = {
 // Signed links last 30 minutes; reading screens refetch well before that
 const LINK_STALE = 10 * 60 * 1000
 
-export function useMinutesList(year?: number) {
+export function useMinutesList(year?: number, category: Category = 'minutes', when?: 'upcoming' | 'past', enabled = true) {
   return useQuery({
-    queryKey: minutesKeys.list(year),
-    queryFn: async () => (await api.get<{ years: number[]; items: MinutesRow[] }>(BASE, { params: { year } })).data,
+    queryKey: minutesKeys.list(year, category, when),
+    queryFn: async () =>
+      (await api.get<{ years: number[]; items: MinutesRow[] }>(BASE, { params: { year, category: category === 'agenda' ? 'agenda' : undefined, when } })).data,
+    enabled,
+    staleTime: 60 * 1000
+  })
+}
+
+// The next published meeting: the Agendas hero and the Home card (§4.3, §8.1.5)
+export function useNextMeeting(enabled = true) {
+  return useQuery({
+    queryKey: minutesKeys.next,
+    queryFn: async () => (await api.get<{ next: NextMeeting | null }>(`${BASE}/next`, { params: { category: 'agenda' } })).data.next,
+    enabled,
+    staleTime: 5 * 60 * 1000
+  })
+}
+
+export function useLinkCandidates(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['me', 'minutes', 'link-candidates', id] as const,
+    queryFn: async () => (await api.get<{ items: LinkCandidate[] }>(`${BASE}/${id}/link-candidates`)).data.items,
+    enabled: enabled && Number.isFinite(id),
     staleTime: 60 * 1000
   })
 }
@@ -167,9 +255,11 @@ export function putDraft(qc: QueryClient, draft: MinutesDraft): void {
 // ── Actions ─────────────────────────────────────────────────
 
 export const minutesApi = {
-  create: async (p: { client_ref: string; title: string; meeting_date: string }) => (await api.post<MinutesDraft>(BASE, p)).data,
+  create: async (p: { client_ref: string; title: string; meeting_date: string; category?: Category; meeting_time?: string | null; venue?: string | null }) =>
+    (await api.post<MinutesDraft>(BASE, p)).data,
   startRevision: async (id: number) => (await api.post<MinutesDraft>(`${BASE}/${id}/revision`)).data,
-  updateDraft: async (id: number, p: { title?: string; meeting_date?: string; change_summary?: string | null }) => (await api.patch<MinutesDraft>(`${BASE}/${id}/draft`, p)).data,
+  updateDraft: async (id: number, p: { title?: string; meeting_date?: string; change_summary?: string | null; meeting_time?: string | null; venue?: string | null }) =>
+    (await api.patch<MinutesDraft>(`${BASE}/${id}/draft`, p)).data,
   discard: async (id: number) => (await api.delete(`${BASE}/${id}/draft`)).data,
 
   // One page per request with its own client_ref: a retry never adds it twice
@@ -190,7 +280,10 @@ export const minutesApi = {
 
   comment: async (id: number, p: { client_ref: string; body: string; version_no?: number; parent_id?: number }) => (await api.post<{ id: number }>(`${BASE}/${id}/comments`, p)).data,
   reply: async (commentId: number, body: string, clientRef: string) => (await api.post<{ id: number }>(`${BASE}/comments/${commentId}/reply`, { body, client_ref: clientRef })).data,
-  addressed: async (commentId: number, versionNo: number) => (await api.post(`${BASE}/comments/${commentId}/addressed`, { version_no: versionNo })).data,
+  addressed: async (commentId: number, versionNo?: number) => (await api.post(`${BASE}/comments/${commentId}/addressed`, versionNo ? { version_no: versionNo } : {})).data,
+  noted: async (commentId: number) => (await api.post(`${BASE}/comments/${commentId}/noted`)).data,
+  discussion: async (id: number, open: boolean) => (await api.post(`${BASE}/${id}/discussion`, { open })).data,
+  setLinks: async (id: number, p: { event_id?: number | null; agenda_report_id?: number | null }) => (await api.put(`${BASE}/${id}/links`, p)).data,
   reopen: async (commentId: number) => (await api.post(`${BASE}/comments/${commentId}/addressed`, { status: 'open' })).data,
   hide: async (commentId: number, reason: string) => (await api.post(`${BASE}/comments/${commentId}/hide`, { reason })).data,
   removeOwn: async (commentId: number) => (await api.delete(`${BASE}/comments/${commentId}`)).data,

@@ -32,6 +32,8 @@ import {
 } from '../../ui'
 import { MembershipCard } from '../../ui/MembershipCard'
 import { NoticeCard } from '../../ui/NoticeCard'
+import { NextMeetingCard } from '../../ui/agendas'
+import { useNextMeeting } from '../../api/minutes'
 
 // Home (redesign §6.2): one glance answers "am I OK?". The gradient hero holds
 // who you are and your status; everything below is one tap from its detail.
@@ -53,6 +55,8 @@ export default function Home(): React.ReactElement {
   const statement = useStatement()
   const dues = useDues()
   const notices = useAnnouncements()
+  // The next meeting, from its published agenda (AGENDAS §8.1.5)
+  const nextMeeting = useNextMeeting()
   const society = useSocietyInfo()
   const { seenId } = useNoticesSeen()
   const card = useCardStyle()
@@ -106,6 +110,7 @@ export default function Home(): React.ReactElement {
     statement.refetch()
     dues.refetch()
     notices.refetch()
+    void nextMeeting.refetch()
   }
 
   // Last 5 movements across contributions (in) and payouts (out)
@@ -253,6 +258,14 @@ export default function Home(): React.ReactElement {
             onPress={() => router.push({ pathname: '/(tabs)/money', params: { view: 'loans' } })}
           />
         </View>
+
+        {/* 3½ — the next meeting, while its agenda is current; never an empty card */}
+        {nextMeeting.data ? (
+          <>
+            <SectionTitle title={t('mob.agNextMeeting')} />
+            <NextMeetingCard compact next={nextMeeting.data} onPress={() => router.push(`/meeting-records/${nextMeeting.data!.id}`)} />
+          </>
+        ) : null}
 
         {/* 4 — the latest notice */}
         {latest ? (

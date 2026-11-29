@@ -11,6 +11,7 @@ import { ThemeProvider, usePalette, useThemeMode } from '../theme'
 import { useType } from '../typography'
 import { BrandLoading } from '../ui'
 import { ToastProvider } from '../ui/toast'
+import { AppUpdatePrompt } from '../lib/appUpdate'
 import '../lib/queryFocus' // wires app-foreground → React Query refetch
 import '../lib/errorReporter' // global JS crash reports → /client-errors
 import { useReducedMotion } from '../motion'
@@ -54,6 +55,7 @@ function RootNavigator(): React.ReactElement {
   return (
     <>
     <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+    <AppUpdatePrompt />
     <Stack
       screenOptions={{
         headerStyle: { backgroundColor: p.surface },

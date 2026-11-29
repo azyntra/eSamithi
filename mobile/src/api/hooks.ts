@@ -132,8 +132,10 @@ export interface SocietyInfo {
 
 export interface Announcement {
   id: number
-  // 'minutes' = published meeting minutes; meeting_report_id opens the report
-  type: 'death' | 'meeting' | 'general' | 'minutes'
+  // 'minutes' = published meeting minutes; meeting_report_id opens the report.
+  // 'agenda' / 'agenda_rem' = a meeting agenda and its reminder (event_date is
+  // the meeting date)
+  type: 'death' | 'meeting' | 'general' | 'minutes' | 'agenda' | 'agenda_rem'
   meeting_report_id?: number | null
   title: string
   body: string | null

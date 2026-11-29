@@ -14,13 +14,14 @@ import { useAuth } from '../../../auth/AuthContext'
 import { uuid4 } from '../../../lib/attendance'
 import { formatDate } from '../../../lib/date'
 import { errorMessage } from '../../../api/client'
-import { absolute, errorCode, formatDuration, minutesApi, minutesKeys, putDraft, useMinutesDraft, type MinutesDraft } from '../../../api/minutes'
+import { absolute, errorCode, formatDuration, minutesApi, minutesKeys, putDraft, useLinkCandidates, useMinutesDraft, useMinutesReport, type MinutesDraft } from '../../../api/minutes'
 import { BottomSheet, Button, Callout, ErrorView, Input, ListRow, Screen, SegmentedTabs, SkeletonCards, useCardStyle, useToast } from '../../../ui'
 import { DateField } from '../../../ui/auth'
 import { ScalePressable } from '../../../ui/pressable'
 import { PhotoViewer } from '../../../ui/PhotoViewer'
 import { MText, Pill } from '../../../ui/minutes'
 import { NewMinutesForm } from '../../../ui/NewMinutesForm'
+import { TimeField, useWhenText } from '../../../ui/agendas'
 
 type Step = 'details' | 'pages' | 'recording' | 'publish'
 
@@ -53,17 +54,18 @@ export { ErrorBoundary } from '../../../ui/ErrorScreen'
 // turns this same screen into its editor. No navigation happens at that
 // moment (a replace there left Android with a blank window, 25 Nov 2026).
 export default function MinutesDraftRoute(): React.ReactElement {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, category } = useLocalSearchParams<{ id: string; category?: string }>()
   const router = useRouter()
   const { t } = useT()
   const navigation = useNavigation()
   const isNew = id === 'new'
+  const agenda = category === 'agenda'
   // Set directly: a <Stack.Screen> title is not re-applied after setParams
   useLayoutEffect(() => {
-    navigation.setOptions({ title: isNew ? t('mob.mmNewMinutes') : t('mob.mmDraftTitle') })
-  }, [navigation, isNew, t])
+    navigation.setOptions({ title: isNew ? (agenda ? t('mob.agNew') : t('mob.mmNewMinutes')) : agenda ? t('mob.agDraftTitle') : t('mob.mmDraftTitle') })
+  }, [navigation, isNew, agenda, t])
   return isNew
-    ? <NewMinutesForm onCreated={(draft) => router.setParams({ id: String(draft.report_id) })} />
+    ? <NewMinutesForm category={agenda ? 'agenda' : 'minutes'} onCreated={(draft) => router.setParams({ id: String(draft.report_id) })} />
     : <MinutesDraftEditor key={id} reportId={Number(id)} />
 }
 
@@ -78,6 +80,15 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
   const { activeProfile } = useAuth()
   const draft = useMinutesDraft(reportId)
   const d = draft.data
+  // Meeting Agendas (AGENDAS §8.2): no recording, a time and venue, the
+  // attendance register to link, an optional change note
+  const isAgenda = d?.category === 'agenda'
+  const when = useWhenText()
+  const current = useMinutesReport(isAgenda && d?.is_revision ? reportId : NaN)
+  // Agenda → its attendance event; minutes → the agenda of their meeting (§3.2)
+  const candidates = useLinkCandidates(reportId, Boolean(d))
+  const [venue, setVenue] = useState('')
+  const [notifyTouched, setNotifyTouched] = useState(false)
 
   const [step, setStep] = useState<Step>('pages')
   const [title, setTitle] = useState('')
@@ -96,6 +107,7 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
     if (d) {
       setTitle(d.title)
       setSummary(d.change_summary ?? '')
+      setVenue(d.venue ?? '')
       if (d.page_count === 0 && d.title) setStep('pages')
     }
     // Load once per draft; typing is not overwritten by a refetch
@@ -233,10 +245,10 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
           <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: p.successBg, alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="checkmark" size={44} color={p.success} />
           </View>
-          <MText size="title" weight="bold" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{t('mob.mmPublishedTitle', { n: published.version_no })}</MText>
+          <MText size="title" weight="bold" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{isAgenda ? t('mob.agPublishedTitle') : t('mob.mmPublishedTitle', { n: published.version_no })}</MText>
           <MText color={p.textMuted} style={{ textAlign: 'center' }}>{published.notified ? t('mob.mmPublishedNotified') : t('mob.mmPublishedQuiet')}</MText>
         </View>
-        <Button label={t('mob.mmOpenReport')} onPress={() => router.replace(`/meeting-records/${reportId}`)} />
+        <Button label={isAgenda ? t('mob.agOpen') : t('mob.mmOpenReport')} onPress={() => router.replace(`/meeting-records/${reportId}`)} />
         <View style={{ height: spacing.sm }} />
         <Button label={t('mob.mmBackToList')} variant="secondary" onPress={() => router.dismissTo('/meeting-records')} />
       </Screen>
@@ -246,7 +258,12 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
   const uploading = queue.some((q) => q.status !== 'failed')
   const failed = queue.filter((q) => q.status === 'failed').length
   const audioPending = d.audio_uploads.length > 0
-  const ready = d.page_count > 0 && !uploading && !audioPending && title.trim() !== '' && (!d.is_revision || summary.trim() !== '')
+  const summaryRequired = d.is_revision && !isAgenda
+  const ready = d.page_count > 0 && !uploading && !audioPending && title.trim() !== '' && (!summaryRequired || summary.trim() !== '')
+  // An agenda update notifies by default when the meeting moved (AG-PUB-2)
+  const pv = current.data?.version
+  const moved = Boolean(pv) && (pv?.meeting_date !== d.meeting_date || (pv?.meeting_time ?? null) !== (d.meeting_time ?? null) || (pv?.venue ?? '') !== (d.venue ?? ''))
+  const notifyOn = isAgenda && !notifyTouched ? moved : notify
   const page = selected !== null ? d.pages.find((x) => x.id === selected) ?? null : null
   const pageIndex = page ? d.pages.indexOf(page) : -1
 
@@ -276,7 +293,11 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
     setBusy('publish')
     try {
       if (d.is_revision && summary.trim() !== (d.change_summary ?? '')) await minutesApi.updateDraft(reportId, { change_summary: summary.trim() })
-      const r = await minutesApi.publish(reportId, { publish_ref: publishRef.current, change_summary: d.is_revision ? summary.trim() : undefined, notify: d.is_revision ? notify : undefined })
+      const r = await minutesApi.publish(reportId, {
+        publish_ref: publishRef.current,
+        change_summary: d.is_revision ? summary.trim() || undefined : undefined,
+        notify: d.is_revision ? (isAgenda && !notifyTouched ? undefined : notify) : undefined
+      })
       void qc.invalidateQueries({ queryKey: minutesKeys.all })
       setPublished({ version_no: r.version_no, notified: r.notified })
     } catch (err) {
@@ -288,8 +309,10 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
   }
 
   const confirmPublish = (): void => {
-    const body = d.is_revision ? (notify ? t('mob.mmConfirmRevisionNotify') : t('mob.mmConfirmRevisionQuiet')) : t('mob.mmConfirmFirst')
-    Alert.alert(d.is_revision ? t('mob.mmPublishVersion', { n: d.next_version_no }) : t('mob.mmPublishQ'), body, [
+    const body = isAgenda
+      ? d.is_revision ? (notifyOn ? t('mob.agConfirmUpdateNotify') : t('mob.agConfirmUpdateQuiet')) : t('mob.agConfirmFirst', { when: when(d.meeting_date, d.meeting_time, d.venue) })
+      : d.is_revision ? (notify ? t('mob.mmConfirmRevisionNotify') : t('mob.mmConfirmRevisionQuiet')) : t('mob.mmConfirmFirst')
+    Alert.alert(isAgenda ? (d.is_revision ? t('mob.agPublishUpdate') : t('mob.agPublishQ')) : d.is_revision ? t('mob.mmPublishVersion', { n: d.next_version_no }) : t('mob.mmPublishQ'), body, [
       { text: t('common.cancel'), style: 'cancel' },
       { text: t('mob.mmPublish'), onPress: () => void publish() }
     ])
@@ -321,15 +344,22 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
   return (
     <Screen>
       <MText size="caption" color={p.textMuted} style={{ marginBottom: spacing.sm }}>
-        {d.is_revision ? t('mob.mmUpdatingTo', { n: d.next_version_no }) : t('mob.mmDraftSaved')}
+        {d.is_revision ? (isAgenda ? t('mob.agUpdating') : t('mob.mmUpdatingTo', { n: d.next_version_no })) : t('mob.mmDraftSaved')}
       </MText>
+      {d.warnings?.includes('MEETING_DATE_PAST') ? <Callout icon="alert-circle-outline" tone="warning" text={t('mob.agDatePast')} /> : null}
       <SegmentedTabs<Step>
-        options={[
-          { value: 'details', label: t('mob.mmStepDetails') },
-          { value: 'pages', label: t('mob.mmStepPages') },
-          { value: 'recording', label: t('mob.mmStepRecording') },
-          { value: 'publish', label: t('mob.mmStepPublish') }
-        ]}
+        options={isAgenda
+          ? [
+              { value: 'details', label: t('mob.mmStepDetails') },
+              { value: 'pages', label: t('mob.mmStepPages') },
+              { value: 'publish', label: t('mob.mmStepPublish') }
+            ]
+          : [
+              { value: 'details', label: t('mob.mmStepDetails') },
+              { value: 'pages', label: t('mob.mmStepPages') },
+              { value: 'recording', label: t('mob.mmStepRecording') },
+              { value: 'publish', label: t('mob.mmStepPublish') }
+            ]}
         value={step}
         onChange={setStep}
       />
@@ -337,10 +367,46 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
 
       {step === 'details' ? (
         <View style={{ gap: spacing.md }}>
-          <Input label={t('mob.mmReportTitle')} value={title} maxLength={200} onChangeText={setTitle} onEndEditing={() => { if (title.trim() && title.trim() !== d.title) void act('details', () => minutesApi.updateDraft(reportId, { title: title.trim() })) }} />
-          <DateField label={t('mob.mmMeetingDate')} value={d.meeting_date} onChange={(v) => void act('details', () => minutesApi.updateDraft(reportId, { meeting_date: v }))} />
+          <Input label={isAgenda ? t('mob.agTitle') : t('mob.mmReportTitle')} value={title} maxLength={200} onChangeText={setTitle} onEndEditing={() => { if (title.trim() && title.trim() !== d.title) void act('details', () => minutesApi.updateDraft(reportId, { title: title.trim() })) }} />
+          <DateField label={t('mob.mmMeetingDate')} value={d.meeting_date} futureYears={isAgenda ? 1 : 0} onChange={(v) => void act('details', () => minutesApi.updateDraft(reportId, { meeting_date: v }))} />
+          {isAgenda ? (
+            <>
+              <TimeField label={t('mob.agTimeOptional')} value={d.meeting_time ?? null} onChange={(v) => void act('details', () => minutesApi.updateDraft(reportId, { meeting_time: v }))} />
+              <Input label={t('mob.agVenueOptional')} value={venue} maxLength={160} onChangeText={setVenue} onEndEditing={() => { if (venue.trim() !== (d.venue ?? '')) void act('details', () => minutesApi.updateDraft(reportId, { venue: venue.trim() || null })) }} />
+              <MText size="caption" weight="semibold">{t('mob.agAttendance')}</MText>
+              <View style={[card, { paddingVertical: 0 }]}>
+                <ListRow first icon={d.links?.event ? 'radio-button-off' : 'radio-button-on'} label={t('mob.agNotLinked')} onPress={() => { if (d.links?.event) void act('link', async () => { await minutesApi.setLinks(reportId, { event_id: null }); return draft.refetch().then((r) => r.data) }) }} />
+                {(candidates.data ?? []).map((c) => (
+                  <ListRow
+                    key={c.id}
+                    icon={d.links?.event?.id === c.id ? 'radio-button-on' : 'radio-button-off'}
+                    label={c.title}
+                    sublabel={[formatDate(c.date), c.same_date ? t('mob.agSameDate') : null, c.linked_to ? t('mob.agTaken') : null].filter(Boolean).join(' · ')}
+                    onPress={() => { if (!c.linked_to && d.links?.event?.id !== c.id) void act('link', async () => { await minutesApi.setLinks(reportId, { event_id: c.id }); return draft.refetch().then((r) => r.data) }) }}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+          {!isAgenda && (candidates.data ?? []).length > 0 ? (
+            <>
+              <MText size="caption" weight="semibold">{t('mob.agAgendaOfMeeting')}</MText>
+              <View style={[card, { paddingVertical: 0 }]}>
+                <ListRow first icon={d.links?.agenda ? 'radio-button-off' : 'radio-button-on'} label={t('mob.agNotLinked')} onPress={() => { if (d.links?.agenda) void act('link', async () => { await minutesApi.setLinks(reportId, { agenda_report_id: null }); return draft.refetch().then((r) => r.data) }) }} />
+                {(candidates.data ?? []).map((c) => (
+                  <ListRow
+                    key={c.id}
+                    icon={d.links?.agenda?.id === c.id ? 'radio-button-on' : 'radio-button-off'}
+                    label={c.title}
+                    sublabel={[formatDate(c.date), c.same_date ? t('mob.agSameDate') : null, c.linked_to ? t('mob.agTaken') : null].filter(Boolean).join(' · ')}
+                    onPress={() => { if (!c.linked_to && d.links?.agenda?.id !== c.id) void act('link', async () => { await minutesApi.setLinks(reportId, { agenda_report_id: c.id }); return draft.refetch().then((r) => r.data) }) }}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
           {d.is_revision ? (
-            <Input label={t('mob.mmWhatChangedLabel')} value={summary} maxLength={500} multiline onChangeText={setSummary} placeholder={t('mob.mmWhatChangedPh')} onEndEditing={() => { if (summary.trim() !== (d.change_summary ?? '')) void act('details', () => minutesApi.updateDraft(reportId, { change_summary: summary.trim() || null })) }} />
+            <Input label={isAgenda ? t('mob.agWhatChangedOptional') : t('mob.mmWhatChangedLabel')} value={summary} maxLength={500} multiline onChangeText={setSummary} placeholder={t('mob.mmWhatChangedPh')} onEndEditing={() => { if (summary.trim() !== (d.change_summary ?? '')) void act('details', () => minutesApi.updateDraft(reportId, { change_summary: summary.trim() || null })) }} />
           ) : null}
           <Button label={t('mob.mmNext')} icon="arrow-forward" onPress={() => setStep('pages')} />
         </View>
@@ -392,7 +458,7 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
             <View style={{ flex: 1 }}><Button label={t('mob.mmFromGallery')} icon="images-outline" variant="secondary" disabled={d.page_count + queue.length >= d.max_pages} onPress={() => void pickPhotos()} /></View>
           </View>
           <Button label={t('mob.mmPreviewPdf')} icon="document-outline" variant="secondary" loading={busy === 'pdf'} disabled={d.page_count === 0 || uploading} onPress={() => void previewPdf()} />
-          <Button label={t('mob.mmNext')} icon="arrow-forward" disabled={d.page_count === 0} onPress={() => setStep('recording')} />
+          <Button label={t('mob.mmNext')} icon="arrow-forward" disabled={d.page_count === 0} onPress={() => setStep(isAgenda ? 'publish' : 'recording')} />
         </View>
       ) : null}
 
@@ -417,28 +483,29 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
         <View style={{ gap: spacing.md }}>
           <View style={[card, { padding: spacing.lg, gap: spacing.xs }]}>
             <MText size="heading" weight="bold">{title}</MText>
-            <MText size="caption" color={p.textMuted}>{t('mob.mmMeetingOn', { date: formatDate(d.meeting_date) })}</MText>
+            <MText size="caption" color={p.textMuted}>{isAgenda ? when(d.meeting_date, d.meeting_time, d.venue) : t('mob.mmMeetingOn', { date: formatDate(d.meeting_date) })}</MText>
             <MText size="caption" color={p.textMuted}>{t('mob.mmPagesN', { n: d.page_count })}{d.audio_url ? ` · ${t('mob.mmRecordingN', { d: formatDuration(d.audio_ms) })}` : ''}</MText>
           </View>
           {d.is_revision ? (
             <>
-              <Input label={t('mob.mmWhatChangedLabel')} value={summary} maxLength={500} multiline onChangeText={setSummary} placeholder={t('mob.mmWhatChangedPh')} />
+              <Input label={isAgenda ? t('mob.agWhatChangedOptional') : t('mob.mmWhatChangedLabel')} value={summary} maxLength={500} multiline onChangeText={setSummary} placeholder={isAgenda ? t('mob.agWhatChangedPh') : t('mob.mmWhatChangedPh')} />
               <View style={[card, { padding: spacing.lg, flexDirection: 'row', alignItems: 'center', gap: spacing.md }]}>
                 <View style={{ flex: 1 }}>
                   <MText weight="semibold">{t('mob.mmNotifyMembers')}</MText>
-                  <MText size="caption" color={p.textMuted}>{t('mob.mmNotifyHint')}</MText>
+                  <MText size="caption" color={p.textMuted}>{isAgenda ? t('mob.agNotifyHint') : t('mob.mmNotifyHint')}</MText>
                 </View>
-                <Switch value={notify} onValueChange={setNotify} accessibilityLabel={t('mob.mmNotifyMembers')} trackColor={{ true: p.primary, false: p.borderStrong }} thumbColor={p.surface} />
+                <Switch value={notifyOn} onValueChange={(v) => { setNotify(v); setNotifyTouched(true) }} accessibilityLabel={t('mob.mmNotifyMembers')} trackColor={{ true: p.primary, false: p.borderStrong }} thumbColor={p.surface} />
               </View>
             </>
           ) : null}
           <View style={[card, { padding: spacing.lg, gap: spacing.sm }]}>
             {check(title.trim() !== '', t('mob.mmCheckDetails'))}
             {check(d.page_count > 0 && !uploading, t('mob.mmCheckPages', { n: d.page_count }))}
-            {check(!audioPending, d.audio_url ? t('mob.mmCheckAudio') : t('mob.mmCheckNoAudio'))}
-            {d.is_revision ? check(summary.trim() !== '', t('mob.mmCheckSummary')) : null}
+            {isAgenda ? null : check(!audioPending, d.audio_url ? t('mob.mmCheckAudio') : t('mob.mmCheckNoAudio'))}
+            {summaryRequired ? check(summary.trim() !== '', t('mob.mmCheckSummary')) : null}
           </View>
-          <Button label={d.is_revision ? t('mob.mmPublishVersion', { n: d.next_version_no }) : t('mob.mmPublish')} icon="send-outline" loading={busy === 'publish'} disabled={!ready} onPress={confirmPublish} />
+          {isAgenda && !d.is_revision ? <Callout icon="notifications-outline" tone="brand" text={t('mob.agWillNotify')} /> : null}
+          <Button label={isAgenda ? (d.is_revision ? t('mob.agPublishUpdate') : t('mob.agPublish')) : d.is_revision ? t('mob.mmPublishVersion', { n: d.next_version_no }) : t('mob.mmPublish')} icon="send-outline" loading={busy === 'publish'} disabled={!ready} onPress={confirmPublish} />
           <Button label={t('mob.mmDiscardDraft')} variant="secondary" icon="trash-outline" loading={busy === 'discard'} onPress={discard} />
         </View>
       ) : null}
