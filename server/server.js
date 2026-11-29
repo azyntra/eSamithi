@@ -105,6 +105,14 @@ app.get('/api/v1/health', async (req, res) => {
 // concern the whole server, not one samithi. internalAuth-gated.
 app.use('/api/v1/internal/server', internalServerRoutes);
 
+// The member app's Play release (lib/appRelease.js): the same for every
+// society, public, and read on every app open, so it sits before the tenant
+// middleware and needs no sign-in.
+app.get('/api/v1/app-release', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json(require('./lib/appRelease').publicView());
+});
+
 // Everything below is tenant-scoped (health and uploads above are not)
 app.use('/api/v1', tenantMiddleware);
 app.use('/api/v1/auth', authRoutes);

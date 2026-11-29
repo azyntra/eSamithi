@@ -1410,7 +1410,12 @@ export const en = {
   'mob.mmUploadResumes': 'If the connection drops, it continues from where it stopped.',
   'mob.mmUploadFailed': 'The upload stopped. Your recording is safe on the phone.',
   'mob.mmResumeUpload': 'Continue the upload',
-  'mob.mmRecUploaded': 'Recording uploaded'
+  'mob.mmRecUploaded': 'Recording uploaded',
+  'mob.updTitle': 'A new version is available',
+  'mob.updBody': 'eSamithi {version} is on Play Store, with fixes and new features. Please update the app.',
+  'mob.updBodyRequired': 'This version of eSamithi is too old to keep working properly. Please update to {version} from Play Store.',
+  'mob.updNow': 'Update now',
+  'mob.updLater': 'Later'
 }
 
 export type TranslationKey = keyof typeof en

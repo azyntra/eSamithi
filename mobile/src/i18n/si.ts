@@ -1413,5 +1413,10 @@ export const si: Partial<Record<TranslationKey, string>> = {
   'mob.mmUploadResumes': 'සම්බන්ධතාවය බිඳ වැටුණොත්, නැවතුණු තැන සිට දිගටම යයි.',
   'mob.mmUploadFailed': 'උඩුගත කිරීම නැවතුණි. ඔබේ පටිගත කිරීම දුරකථනයේ ආරක්ෂිතව ඇත.',
   'mob.mmResumeUpload': 'උඩුගත කිරීම දිගටම කරන්න',
-  'mob.mmRecUploaded': 'පටිගත කිරීම උඩුගත කළා'
+  'mob.mmRecUploaded': 'පටිගත කිරීම උඩුගත කළා',
+  'mob.updTitle': 'නව සංස්කරණයක් තිබේ',
+  'mob.updBody': 'eSamithi {version} දැන් Play Store හි ඇත, නිවැරදි කිරීම් සහ නව විශේෂාංග සමඟ. කරුණාකර යෙදුම යාවත්කාලීන කරන්න.',
+  'mob.updBodyRequired': 'මෙම eSamithi සංස්කරණය පැරණි බැවින් නිසි ලෙස ක්‍රියා නොකරයි. කරුණාකර Play Store වෙතින් {version} වෙත යාවත්කාලීන කරන්න.',
+  'mob.updNow': 'දැන් යාවත්කාලීන කරන්න',
+  'mob.updLater': 'පසුව'
 }
