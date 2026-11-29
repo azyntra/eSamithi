@@ -1,32 +1,32 @@
 import React, { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useT } from '../../i18n'
 import { spacing, usePalette } from '../../theme'
 import { formatDate } from '../../lib/date'
-import { errorCode, formatDuration, minutesApi, putDraft, useSecretaryHub } from '../../api/minutes'
+import { errorCode, formatDuration, minutesApi, putDraft, useSecretaryHub, type Category, type MinutesRow } from '../../api/minutes'
 import { useProfile } from '../../api/hooks'
-import { Button, Callout, ErrorView, GroupLabel, ListRow, Screen, SkeletonCards, useCardStyle, useToast } from '../../ui'
-import { MinutesRowCard, MText } from '../../ui/minutes'
-import { AgendaRowCard, useWhenText } from '../../ui/agendas'
+import { Button, Callout, ErrorView, GroupLabel, ListRow, Screen, SegmentedTabs, SkeletonCards, useCardStyle, useToast } from '../../ui'
+import { MText } from '../../ui/minutes'
+import { useWhenText } from '../../ui/agendas'
 
 export { ErrorBoundary } from '../../ui/ErrorScreen'
 
-// The Secretary's starting point (§8.2.1): drafts to continue, published
-// minutes to update, comments waiting for an answer.
+// The Secretary's starting point (MINUTES §8.2.1, AGENDAS §8.2.1). One kind of
+// record at a time — Agendas | Minutes — and on each the same three steps in
+// the same order: start a new one, continue a draft, update a published one.
 export default function SecretaryHub(): React.ReactElement {
   const { t } = useT()
-  const p = usePalette()
-  const card = useCardStyle()
   const router = useRouter()
   const toast = useToast()
   const qc = useQueryClient()
+  const params = useLocalSearchParams<{ category?: string }>()
   const profile = useProfile()
   const isSecretary = profile.data?.permissions?.includes('minutes') === true
   const hub = useSecretaryHub(isSecretary)
+  const [tab, setTab] = useState<Category>(params.category === 'minutes' ? 'minutes' : 'agenda')
   const [busy, setBusy] = useState<number | null>(null)
-  const when = useWhenText()
 
   // Reassigned while away: say so once and leave (§9)
   useEffect(() => {
@@ -59,93 +59,148 @@ export default function SecretaryHub(): React.ReactElement {
     }
   }
 
-  const { drafts, published, open_comments, agendas } = hub.data
+  const { agendas } = hub.data
+  const minutes = { drafts: hub.data.drafts, published: hub.data.published, open: hub.data.open_comments }
+
   return (
     <Screen refreshing={hub.isRefetching} onRefresh={() => void hub.refetch()}>
-      {/* Agendas first: they come before the meeting (AGENDAS §8.2.1) */}
       {agendas ? (
-        <>
-          <GroupLabel>{t('mob.agCategory')}</GroupLabel>
-          <Button label={t('mob.agAdd')} icon="add-circle-outline" onPress={() => router.push({ pathname: '/meeting-records/draft/[id]', params: { id: 'new', category: 'agenda' } })} />
-          {agendas.upcoming.length === 0 ? (
-            <MText size="caption" color={p.textMuted} style={{ marginTop: spacing.sm }}>{t('mob.agLeadHint')}</MText>
-          ) : null}
-          {agendas.drafts.length > 0 ? (
-            <View style={[card, { paddingVertical: 0, marginTop: spacing.md }]}>
-              {agendas.drafts.map((d, i) => (
-                <ListRow
-                  key={d.report_id}
-                  first={i === 0}
-                  icon={d.is_revision ? 'git-branch-outline' : 'calendar-outline'}
-                  label={d.title}
-                  sublabel={[when(d.meeting_date, d.meeting_time), t('mob.mmPagesN', { n: d.page_count }), d.is_revision ? t('mob.mmUpdateDraft') : t('mob.agDraft')].filter(Boolean).join(' · ')}
-                  onPress={() => router.push(`/meeting-records/draft/${d.report_id}`)}
-                />
-              ))}
-            </View>
-          ) : null}
-          {agendas.open_suggestions > 0 ? (
-            <View style={{ marginTop: spacing.md }}>
-              <Callout icon="chatbubbles-outline" tone="warning" text={t('mob.agSuggestionsToAnswer', { n: agendas.open_suggestions })} />
-            </View>
-          ) : null}
-          {agendas.upcoming.map((row) => (
-            <View key={row.id} style={{ marginTop: spacing.sm }}>
-              <AgendaRowCard row={row} onPress={() => router.push(`/meeting-records/${row.id}`)} />
-              <View style={{ marginTop: -spacing.xs, marginBottom: spacing.sm }}>
-                <Button label={t('mob.agUpdate')} variant="secondary" icon="create-outline" loading={busy === row.id} onPress={() => void update(row.id)} />
-              </View>
-            </View>
-          ))}
-          <GroupLabel>{t('mob.mmCategoryMinutes')}</GroupLabel>
-        </>
+        <View style={{ marginBottom: spacing.lg }}>
+          <SegmentedTabs<Category>
+            options={[
+              { value: 'agenda', label: t('mob.agCategory') },
+              { value: 'minutes', label: t('mob.mmCategoryMinutes') }
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        </View>
       ) : null}
-      <Button label={t('mob.mmNewMinutes')} icon="add-circle-outline" onPress={() => router.push('/meeting-records/draft/new')} />
-      <MText size="caption" color={p.textMuted} style={{ marginTop: spacing.sm }}>{t('mob.mmHubIntro')}</MText>
+
+      {agendas && tab === 'agenda' ? (
+        <Side
+          addLabel={t('mob.agAdd')}
+          onAdd={() => router.push({ pathname: '/meeting-records/draft/[id]', params: { id: 'new', category: 'agenda' } })}
+          intro={t('mob.agHubIntro')}
+          waiting={agendas.open_suggestions > 0 ? t('mob.agSuggestionsToAnswer', { n: agendas.open_suggestions }) : null}
+          drafts={agendas.drafts.map((d) => ({ id: d.report_id, title: d.title, date: d.meeting_date, time: d.meeting_time ?? null, pages: d.page_count, revision: d.is_revision }))}
+          publishedTitle={t('mob.agHubPublished')}
+          published={agendas.upcoming}
+          noPublished={t('mob.agHubNoneUpcoming')}
+          updateLabel={t('mob.agUpdate')}
+          busy={busy}
+          onOpen={(id) => router.push(`/meeting-records/${id}`)}
+          onDraft={(id) => router.push(`/meeting-records/draft/${id}`)}
+          onUpdate={(id) => void update(id)}
+          agenda
+        />
+      ) : (
+        <Side
+          addLabel={t('mob.mmNewMinutes')}
+          onAdd={() => router.push('/meeting-records/draft/new')}
+          intro={t('mob.mmHubIntro')}
+          waiting={minutes.open > 0 ? t('mob.mmCommentsToAnswer', { n: minutes.open }) : null}
+          drafts={minutes.drafts.map((d) => ({ id: d.report_id, title: d.title, date: d.meeting_date, time: null, pages: d.page_count, revision: d.is_revision, audioMs: d.audio_ms }))}
+          publishedTitle={t('mob.mmPublished')}
+          published={minutes.published}
+          noPublished={t('mob.mmEmpty')}
+          updateLabel={t('mob.mmUpdateMinutes')}
+          busy={busy}
+          onOpen={(id) => router.push(`/meeting-records/${id}`)}
+          onDraft={(id) => router.push(`/meeting-records/draft/${id}`)}
+          onUpdate={(id) => void update(id)}
+        />
+      )}
+      <View style={{ height: spacing.xl }} />
+    </Screen>
+  )
+}
+
+interface DraftItem { id: number; title: string; date: string; time: string | null; pages: number; revision: boolean; audioMs?: number | null }
+
+// 1 start a new one · 2 continue a draft · 3 update a published one
+function Side({
+  addLabel, onAdd, intro, waiting, drafts, publishedTitle, published, noPublished, updateLabel, busy, onOpen, onDraft, onUpdate, agenda
+}: {
+  addLabel: string
+  onAdd: () => void
+  intro: string
+  waiting: string | null
+  drafts: DraftItem[]
+  publishedTitle: string
+  published: MinutesRow[]
+  noPublished: string
+  updateLabel: string
+  busy: number | null
+  onOpen: (id: number) => void
+  onDraft: (id: number) => void
+  onUpdate: (id: number) => void
+  agenda?: boolean
+}): React.ReactElement {
+  const { t } = useT()
+  const p = usePalette()
+  const card = useCardStyle()
+  const when = useWhenText()
+
+  return (
+    <View>
+      <Button label={addLabel} icon="add-circle-outline" onPress={onAdd} />
+      <MText size="caption" color={p.textMuted} style={{ marginTop: spacing.sm }}>{intro}</MText>
+
+      {waiting ? (
+        <View style={{ marginTop: spacing.lg }}>
+          <Callout icon="chatbubbles-outline" tone="warning" text={waiting} />
+        </View>
+      ) : null}
 
       {drafts.length > 0 ? (
         <>
-          <GroupLabel>{t('mob.mmDrafts')}</GroupLabel>
+          <GroupLabel>{t('mob.hubDraftsGroup')}</GroupLabel>
           <View style={[card, { paddingVertical: 0 }]}>
             {drafts.map((d, i) => (
               <ListRow
-                key={d.report_id}
+                key={d.id}
                 first={i === 0}
-                icon={d.is_revision ? 'git-branch-outline' : 'document-text-outline'}
+                icon={d.revision ? 'git-branch-outline' : 'document-text-outline'}
+                iconTone="warning"
                 label={d.title}
                 sublabel={[
-                  formatDate(d.meeting_date),
-                  t('mob.mmPagesN', { n: d.page_count }),
-                  d.audio_ms ? t('mob.mmRecordingN', { d: formatDuration(d.audio_ms) }) : null,
-                  d.is_revision ? t('mob.mmUpdateDraft') : null
+                  agenda ? when(d.date, d.time) : formatDate(d.date),
+                  d.pages === 0 ? t('mob.hubNoPagesYet') : t('mob.mmPagesN', { n: d.pages }),
+                  d.audioMs ? t('mob.mmRecordingN', { d: formatDuration(d.audioMs) }) : null,
+                  d.revision ? t('mob.mmUpdateDraft') : null
                 ].filter(Boolean).join(' · ')}
-                onPress={() => router.push(`/meeting-records/draft/${d.report_id}`)}
+                onPress={() => onDraft(d.id)}
               />
             ))}
           </View>
         </>
       ) : null}
 
-      {open_comments > 0 ? (
-        <View style={{ marginTop: spacing.lg }}>
-          <Callout icon="chatbubbles-outline" tone="warning" text={t('mob.mmCommentsToAnswer', { n: open_comments })} />
+      <GroupLabel>{publishedTitle}</GroupLabel>
+      {published.length === 0 ? (
+        <MText size="caption" color={p.textMuted}>{noPublished}</MText>
+      ) : published.map((row) => (
+        <View key={row.id} style={[card, { paddingVertical: 0, marginBottom: spacing.md }]}>
+          <ListRow
+            first
+            icon={agenda ? 'calendar-outline' : 'book-outline'}
+            iconTone="success"
+            label={row.title}
+            sublabel={[
+              agenda ? when(row.meeting_date, row.meeting_time) : formatDate(row.meeting_date),
+              agenda ? t('mob.agSuggestionsN', { n: row.comment_count }) : t('mob.mmVersion', { n: row.version_no ?? '—' }),
+              row.open_comment_count > 0 ? t('mob.hubOpenN', { n: row.open_comment_count }) : null
+            ].filter(Boolean).join(' · ')}
+            onPress={() => onOpen(row.id)}
+          />
+          <ListRow
+            icon="create-outline"
+            label={busy === row.id ? t('mob.hubOpening') : updateLabel}
+            onPress={() => { if (busy === null) onUpdate(row.id) }}
+          />
         </View>
-      ) : null}
-
-      {published.length > 0 ? (
-        <>
-          <GroupLabel>{t('mob.mmPublished')}</GroupLabel>
-          {published.map((row) => (
-            <View key={row.id}>
-              <MinutesRowCard row={row} onPress={() => router.push(`/meeting-records/${row.id}`)} />
-              <View style={{ marginTop: -spacing.xs, marginBottom: spacing.md }}>
-                <Button label={t('mob.mmUpdateMinutes')} variant="secondary" icon="create-outline" loading={busy === row.id} onPress={() => void update(row.id)} />
-              </View>
-            </View>
-          ))}
-        </>
-      ) : null}
-      <View style={{ height: spacing.xl }} />
-    </Screen>
+      ))}
+    </View>
   )
 }

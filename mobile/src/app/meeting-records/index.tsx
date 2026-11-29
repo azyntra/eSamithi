@@ -72,8 +72,8 @@ export default function MeetingRecords(): React.ReactElement {
       </Screen>
       {secretary ? (
         tab === 'agenda'
-          ? <Fab icon="add-circle-outline" label={t('mob.agAdd')} onPress={() => router.push({ pathname: '/meeting-records/draft/[id]', params: { id: 'new', category: 'agenda' } })} />
-          : <Fab icon="create-outline" label={t('mob.mmPrepare')} onPress={() => router.push('/meeting-records/secretary')} />
+          ? <Fab icon="create-outline" label={t('mob.agPrepare')} onPress={() => router.push({ pathname: '/meeting-records/secretary', params: { category: 'agenda' } })} />
+          : <Fab icon="create-outline" label={t('mob.mmPrepare')} onPress={() => router.push({ pathname: '/meeting-records/secretary', params: { category: 'minutes' } })} />
       ) : null}
     </View>
   )
