@@ -339,7 +339,8 @@ test('links: agenda ↔ attendance, minutes → agenda, one-to-one, cleared on d
 
   const m = await me('kamal', 'POST', '', { client_ref: uuid(), title: 'Minutes of the monthly meeting', meeting_date: inDays(-1) });
   const minutesId = m.body.report_id;
-  assert.strictEqual((await me('kamal', 'PUT', `/${minutesId}/links`, { agenda_report_id: e2.insertId })).status, 404);
+  assert.strictEqual((await me('kamal', 'PUT', `/${minutesId}/links`, { agenda_report_id: 2147483000 })).status, 404);
+  assert.strictEqual((await me('kamal', 'PUT', `/${minutesId}/links`, { agenda_report_id: minutesId })).body.code, 'LINK_CATEGORY_MISMATCH');
   assert.strictEqual((await me('kamal', 'PUT', `/${minutesId}/links`, { agenda_report_id: mainId })).status, 200);
 
   const memberView = await me('nimali', 'GET', `/${mainId}`);

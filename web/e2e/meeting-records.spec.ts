@@ -92,3 +92,59 @@ test('an administrator prepares minutes from the PC, then discards the draft', a
   await expect(page.getByRole('heading', { name: 'Meeting Records' })).toBeVisible()
   await expect(page.getByText(title)).toHaveCount(0)
 })
+
+// Meeting Agendas (docs/MEETING-AGENDAS-REQUIREMENTS.md §12.2): a future
+// meeting with time and venue, two pages, the PDF, no recording section; the
+// draft is discarded, so members are never notified.
+async function discardAgendaLeftovers(page: Page) {
+  for (let i = 0; i < 5; i++) {
+    await page.goto('meeting-records?category=agenda&status=drafts')
+    await expect(page.getByRole('heading', { name: 'Meeting Records' })).toBeVisible()
+    const leftover = page.getByRole('button', { name: /^E2E agenda / }).first()
+    const empty = page.getByText('No drafts')
+    await leftover.or(empty).first().waitFor()
+    if (!(await leftover.isVisible())) return
+    await leftover.click()
+    await page.getByRole('button', { name: /discard draft/i }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: /^discard$/i }).click()
+    await expect(page.getByRole('heading', { name: 'Meeting Records' })).toBeVisible()
+  }
+}
+
+test('an administrator prepares a meeting agenda from the PC, then discards it', async ({ page }) => {
+  await signIn(page)
+  await discardAgendaLeftovers(page)
+  await page.goto('meeting-records?category=agenda')
+  await expect(page.getByRole('tab', { name: 'Meeting Agendas', selected: true })).toBeVisible()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/w-agendas.png`, fullPage: true })
+
+  await page.getByRole('button', { name: /new agenda/i }).click()
+  const dialog = page.getByRole('dialog')
+  const title = `E2E agenda ${uniqueSuffix()}`
+  await dialog.getByLabel(/agenda title/i).fill(title)
+  await dialog.getByLabel(/meeting date/i).fill(new Date(Date.now() + 8 * 86_400_000).toISOString().slice(0, 10))
+  await dialog.getByLabel(/time/i).fill('09:30')
+  await dialog.getByLabel(/venue/i).fill('Society hall')
+  await dialog.getByRole('button', { name: /create draft/i }).click()
+  await expect(page).toHaveURL(/edit=\d+/)
+  await expect(page.getByRole('heading', { name: /new agenda/i })).toBeVisible()
+  await expect(page.getByLabel(/venue/i)).toHaveValue('Society hall')
+  await expect(page.locator('input[type=file][accept^="audio"]')).toHaveCount(0)
+
+  await page.locator('input[type=file][accept^="image"]').first().setInputFiles([
+    { name: 'a1.jpg', mimeType: 'image/jpeg', buffer: await photo(page, 1200, 1600, 'Agenda 1') },
+    { name: 'a2.jpg', mimeType: 'image/jpeg', buffer: await photo(page, 1210, 1600, 'Agenda 2') }
+  ])
+  await expect(page.getByText('Pages (2)')).toBeVisible({ timeout: 30_000 })
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: /preview pdf/i }).click()
+  expect((await download).suggestedFilename()).toMatch(/\.pdf$/)
+  await expect(page.getByRole('button', { name: /^publish agenda$/i })).toBeEnabled()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/w-agenda-draft.png`, fullPage: true })
+
+  await page.getByRole('button', { name: /discard draft/i }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^discard$/i }).click()
+  await expect(page.getByRole('heading', { name: 'Meeting Records' })).toBeVisible()
+  await expect(page.getByText(title)).toHaveCount(0)
+})
