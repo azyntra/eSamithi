@@ -68,6 +68,17 @@ export function NoticeCard({ notice, compact, onPress }: { notice: Announcement;
         </View>
       </View>
     )
+  } else if (n.type === 'agenda' || n.type === 'agenda_rem') {
+    content = (
+      <View style={{ flexDirection: 'row', gap: spacing.md + 2, padding: spacing.lg }}>
+        {n.event_date ? <DateBlock date={n.event_date} tone="brand" large /> : null}
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: p.primaryOnSoft, fontSize: typeScale.micro, fontFamily: ty.family.semibold, lineHeight: ty.lh(typeScale.micro) }}>{n.type === 'agenda_rem' ? t('mob.noticeAgendaReminder') : t('mob.noticeAgenda')}</Text>
+          <Text style={{ color: p.text, fontSize: typeScale.heading, fontFamily: ty.family.bold, lineHeight: ty.lh(typeScale.heading) }}>{n.type === 'agenda_rem' ? n.body : n.title}</Text>
+          <Text style={{ color: p.primary, fontSize: typeScale.caption, fontFamily: ty.family.semibold, lineHeight: ty.lh(typeScale.caption), marginTop: spacing.xs }}>{t('mob.agReadAndSuggest')}</Text>
+        </View>
+      </View>
+    )
   } else if (n.type === 'minutes') {
     content = (
       <View style={{ padding: spacing.lg }}>

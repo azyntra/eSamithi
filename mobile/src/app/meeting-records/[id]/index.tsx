@@ -16,6 +16,7 @@ import { ScalePressable } from '../../../ui/pressable'
 import { PhotoViewer } from '../../../ui/PhotoViewer'
 import { MinutesPlayer } from '../../../ui/MinutesPlayer'
 import { MText, Pill } from '../../../ui/minutes'
+import { useWhenText } from '../../../ui/agendas'
 
 export { ErrorBoundary } from '../../../ui/ErrorScreen'
 
@@ -36,6 +37,7 @@ export default function MinutesReader(): React.ReactElement {
   const qc = useQueryClient()
   const { width } = useWindowDimensions()
   const report = useMinutesReport(id, versionNo)
+  const when = useWhenText()
   const [index, setIndex] = useState(0)
   const [zoom, setZoom] = useState(false)
   const [grid, setGrid] = useState(false)
@@ -70,7 +72,8 @@ export default function MinutesReader(): React.ReactElement {
     return <Screen><ErrorView onRetry={() => void report.refetch()} /></Screen>
   }
 
-  const { report: info, versions, can } = report.data
+  const { report: info, versions, can, links, agenda } = report.data
+  const isAgenda = info.category === 'agenda'
   const pageWidth = width - spacing.lg * 2
   const urls = v.pages.map((pg) => absolute(pg.url) ?? '')
   const latest = info.latest_version_no
@@ -107,11 +110,31 @@ export default function MinutesReader(): React.ReactElement {
 
   return (
     <Screen refreshing={report.isRefetching} onRefresh={() => void report.refetch()} padded={false}>
-      <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: 2 }}>
-        <MText size="title" weight="bold">{t('mob.mmMeetingOn', { date: formatDate(v.meeting_date) })}</MText>
-        <MText size="caption" color={p.textMuted}>
-          {t('mob.mmVersion', { n: v.version_no ?? '—' })} · {t('mob.mmPublishedOn', { date: formatDate(String(v.published_at ?? '').slice(0, 10)) })}
-        </MText>
+      {isAgenda ? (
+        <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.xs }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+            <Ionicons name="calendar-outline" size={20} color={p.primary} />
+            <MText size="heading" weight="bold" style={{ flex: 1 }}>{when(v.meeting_date, v.meeting_time)}</MText>
+          </View>
+          {v.venue ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+              <Ionicons name="location-outline" size={20} color={p.primary} />
+              <MText style={{ flex: 1 }}>{v.venue}</MText>
+            </View>
+          ) : null}
+          <MText size="caption" color={p.textMuted}>
+            {t('mob.mmPublishedOn', { date: formatDate(String(agenda?.first_published_at ?? v.published_at ?? '').slice(0, 10)) })}
+            {agenda?.last_updated_at ? ` · ${t('mob.agUpdatedOn', { date: formatDate(String(agenda.last_updated_at).slice(0, 10)) })}` : ''}
+          </MText>
+        </View>
+      ) : null}
+      <View style={{ paddingHorizontal: spacing.lg, paddingTop: isAgenda ? 0 : spacing.md, gap: 2 }}>
+        {isAgenda ? null : <MText size="title" weight="bold">{t('mob.mmMeetingOn', { date: formatDate(v.meeting_date) })}</MText>}
+        {isAgenda ? null : (
+          <MText size="caption" color={p.textMuted}>
+            {t('mob.mmVersion', { n: v.version_no ?? '—' })} · {t('mob.mmPublishedOn', { date: formatDate(String(v.published_at ?? '').slice(0, 10)) })}
+          </MText>
+        )}
         <MText size="caption" color={p.textMuted}>
           {v.author_position === 'office' ? t('mob.mmByOffice', { name: v.author_name ?? '' }) : t('mob.mmBySecretary', { name: v.author_name ?? '' })}
         </MText>
@@ -124,7 +147,7 @@ export default function MinutesReader(): React.ReactElement {
           </Callout>
         </View>
       ) : null}
-      {v.change_summary ? (
+      {v.change_summary && (!isAgenda || (v.version_no ?? 0) > 1) ? (
         <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
           <Callout icon="create-outline" tone="brand" text={t('mob.mmWhatChanged', { text: v.change_summary })} />
         </View>
@@ -184,13 +207,32 @@ export default function MinutesReader(): React.ReactElement {
 
         {v.pdf_url ? <Button label={t('mob.mmSharePdf')} icon="document-outline" variant="secondary" onPress={() => void openPdf()} /> : null}
 
-        <View style={[card, { paddingVertical: 0 }]}>
-          <NavRow icon="chatbubbles-outline" label={t('mob.mmComments')} right={<CommentsPill reportId={id} />} onPress={() => router.push(`/meeting-records/${id}/comments`)} first />
-          <NavRow icon="git-branch-outline" label={t('mob.mmVersions', { n: versions.filter((x) => x.state === 'published').length })} onPress={() => router.push(`/meeting-records/${id}/versions`)} />
-        </View>
+        {/* The other record of this meeting (AGENDAS §3.3) */}
+        {isAgenda ? (
+          links?.minutes && links.minutes.published ? (
+            <View style={[card, { paddingVertical: 0 }]}>
+              <NavRow first icon="book-outline" label={t('mob.agMinutesOfMeeting')} onPress={() => router.push(`/meeting-records/${links.minutes!.id}`)} />
+            </View>
+          ) : agenda?.timing !== 'past' ? (
+            <MText size="caption" color={p.textMuted}>{t('mob.agMinutesLater')}</MText>
+          ) : null
+        ) : links?.agenda && links.agenda.published ? (
+          <View style={[card, { paddingVertical: 0 }]}>
+            <NavRow first icon="calendar-outline" label={t('mob.agAgendaOfMeeting')} onPress={() => router.push(`/meeting-records/${links.agenda!.id}`)} />
+          </View>
+        ) : null}
+
+        {isAgenda ? (
+          <SuggestionsPreview reportId={id} open={agenda?.discussion.open !== false} onAll={() => router.push(`/meeting-records/${id}/comments`)} />
+        ) : (
+          <View style={[card, { paddingVertical: 0 }]}>
+            <NavRow icon="chatbubbles-outline" label={t('mob.mmComments')} right={<CommentsPill reportId={id} />} onPress={() => router.push(`/meeting-records/${id}/comments`)} first />
+            <NavRow icon="git-branch-outline" label={t('mob.mmVersions', { n: versions.filter((x) => x.state === 'published').length })} onPress={() => router.push(`/meeting-records/${id}/versions`)} />
+          </View>
+        )}
 
         {can.publish && !olderVersion ? (
-          <Button label={info.has_draft ? t('mob.mmContinueUpdate') : t('mob.mmUpdateMinutes')} icon="create-outline" loading={busy} onPress={() => void update()} />
+          <Button label={info.has_draft ? t('mob.mmContinueUpdate') : isAgenda ? t('mob.agUpdate') : t('mob.mmUpdateMinutes')} icon="create-outline" loading={busy} onPress={() => void update()} />
         ) : null}
         <View style={{ height: spacing.xl }} />
       </View>
@@ -261,4 +303,39 @@ function CommentsPill({ reportId }: { reportId: number }): React.ReactElement | 
   const total = items.filter((c) => c.parent_id === null && !c.deleted).length
   if (total === 0) return null
   return <Pill tone={open > 0 ? 'warning' : 'neutral'} text={open > 0 ? t('mob.mmOpenOfTotal', { open, total }) : String(total)} />
+}
+
+// The first suggestions under the pages (AGENDAS §8.1.2): newest first, with
+// the way in to all of them and to adding one
+function SuggestionsPreview({ reportId, open, onAll }: { reportId: number; open: boolean; onAll: () => void }): React.ReactElement {
+  const { t } = useT()
+  const p = usePalette()
+  const card = useCardStyle()
+  const comments = useMinutesComments(reportId)
+  const items = comments.data ?? []
+  const tops = items.filter((c) => c.parent_id === null && !c.deleted && !c.hidden).reverse()
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <MText size="heading" weight="bold">{t('mob.agSuggestionsTitle', { n: tops.length })}</MText>
+      {!open ? <Callout icon="lock-closed-outline" text={t('mob.agClosed')} /> : null}
+      {tops.slice(0, 3).map((c) => (
+        <View key={c.id} style={[card, { padding: spacing.md + 2, gap: spacing.xs }]}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm }}>
+            <MText size="caption" weight="semibold">{c.author_name}</MText>
+            {c.is_secretary ? <Pill tone="brand" text={t('mob.mmSecretary')} /> : null}
+            <MText size="micro" color={p.textMuted}>{formatDate(String(c.created_at).slice(0, 10))}</MText>
+          </View>
+          <MText numberOfLines={4}>{c.body ?? ''}</MText>
+          {c.status === 'addressed' ? <Pill tone="success" text={t('mob.agAdded')} /> : c.status === 'noted' ? <Pill tone="neutral" text={t('mob.agNoted')} /> : null}
+          {items.some((r) => r.parent_id === c.id) ? <MText size="micro" color={p.textMuted}>{t('mob.agReplies', { n: items.filter((r) => r.parent_id === c.id).length })}</MText> : null}
+        </View>
+      ))}
+      <Button
+        label={open ? (tops.length > 0 ? t('mob.agSeeAllAdd', { n: tops.length }) : t('mob.agAddSuggestion')) : t('mob.agReadDiscussion')}
+        icon={open ? 'chatbubble-ellipses-outline' : 'chatbubbles-outline'}
+        variant={open ? 'primary' : 'secondary'}
+        onPress={onAll}
+      />
+    </View>
+  )
 }

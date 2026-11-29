@@ -40,6 +40,20 @@ export default function TabsLayout(): React.ReactElement {
       if (data.type === 'app_update') { void openStore(); return }
       // Meeting minutes pushes name their society (§7.5): switch to it first,
       // then open the report. A society this phone doesn't have stays put.
+      // Agenda pushes too (docs/MEETING-AGENDAS-REQUIREMENTS.md §7.7)
+      const agendaPush = data.type === 'agenda' || data.type === 'agenda_reminder' || data.type === 'agenda_comment' || data.type === 'agenda_secretary'
+      if (agendaPush) {
+        const reportId = Number(data.report_id)
+        const toComments = data.type === 'agenda_comment' || data.type === 'agenda_secretary'
+        const open = (): void => {
+          if (Number.isFinite(reportId) && reportId > 0) router.push(toComments ? `/meeting-records/${reportId}/comments` : `/meeting-records/${reportId}`)
+          else router.push({ pathname: '/meeting-records', params: { category: 'agenda' } })
+        }
+        if (data.sam && data.sam !== activeProfile?.slug && profiles.some((pr) => pr.slug === data.sam)) {
+          switchProfile(data.sam).then(open).catch(() => {})
+        } else open()
+        return
+      }
       if (data.type === 'minutes' || data.type === 'minutes_comment' || data.type === 'minutes_secretary') {
         const reportId = Number(data.report_id)
         const open = (): void => {

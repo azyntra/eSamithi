@@ -53,10 +53,11 @@ export default function NoticeDetail(): React.ReactElement {
   const accent = death ? p.memorial : p.primaryOnSoft
   const tint = death ? p.memorialBg : p.primarySoft
   const minutes = n.type === 'minutes'
-  const icon: keyof typeof Ionicons.glyphMap = death ? 'flower-outline' : meeting ? 'calendar-outline' : minutes ? 'book-outline' : 'megaphone-outline'
-  const kind = death ? t('mob.noticeDeath') : meeting ? t('mob.noticeMeeting') : minutes ? t('mob.noticeMinutes') : t('mob.noticeGeneral')
+  const agenda = n.type === 'agenda' || n.type === 'agenda_rem'
+  const icon: keyof typeof Ionicons.glyphMap = death ? 'flower-outline' : meeting || agenda ? 'calendar-outline' : minutes ? 'book-outline' : 'megaphone-outline'
+  const kind = death ? t('mob.noticeDeath') : meeting ? t('mob.noticeMeeting') : agenda ? (n.type === 'agenda_rem' ? t('mob.noticeAgendaReminder') : t('mob.noticeAgenda')) : minutes ? t('mob.noticeMinutes') : t('mob.noticeGeneral')
   const heading = death ? (n.deceased_name || n.title) : n.title
-  const when = death ? n.funeral_date : meeting ? n.event_date : null
+  const when = death ? n.funeral_date : meeting || agenda ? n.event_date : null
 
   const share = (): void => {
     const lines = [kind, heading, death && n.deceased_name && n.title !== n.deceased_name ? n.title : null,
@@ -106,6 +107,11 @@ export default function NoticeDetail(): React.ReactElement {
         </View>
       ) : null}
 
+      {agenda && n.meeting_report_id ? (
+        <View style={{ marginTop: spacing.lg }}>
+          <Button label={t('mob.agRead')} icon="calendar-outline" onPress={() => router.push(`/meeting-records/${n.meeting_report_id}`)} />
+        </View>
+      ) : null}
       {minutes && n.meeting_report_id ? (
         <View style={{ marginTop: spacing.lg }}>
           <Button label={t('mob.mmOpenMinutes')} icon="book-outline" onPress={() => router.push(`/meeting-records/${n.meeting_report_id}`)} />

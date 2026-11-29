@@ -73,7 +73,9 @@ export function PinPad({ value, onChange, max = 6 }: { value: string; onChange: 
 
 // Date of birth: a field that opens day / month / year lists in a sheet.
 // Value and onChange use YYYY-MM-DD, exactly what the API expects.
-export function DateField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }): React.ReactElement {
+// futureYears: how many years after this one can be picked (a meeting agenda
+// is for a date to come; a birthday never is)
+export function DateField({ label, value, onChange, futureYears = 0 }: { label: string; value: string; onChange: (v: string) => void; futureYears?: number }): React.ReactElement {
   const p = usePalette()
   const ty = useType()
   const { t, monthsLong } = useT()
@@ -83,7 +85,8 @@ export function DateField({ label, value, onChange }: { label: string; value: st
   const [y, setY] = useState<number>(m ? Number(m[1]) : 1970)
   const [mo, setMo] = useState<number>(m ? Number(m[2]) : 1)
   const [d, setD] = useState<number>(m ? Number(m[3]) : 1)
-  const years = useMemo(() => Array.from({ length: thisYear - 1919 }, (_, i) => thisYear - i), [thisYear])
+  const lastYear = thisYear + futureYears
+  const years = useMemo(() => Array.from({ length: lastYear - 1919 }, (_, i) => lastYear - i), [lastYear])
   const daysIn = new Date(y, mo, 0).getDate()
 
   // Each list opens scrolled to its current value (a 1970 year would
