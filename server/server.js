@@ -209,6 +209,23 @@ async function start() {
     };
     sweepMinutes();
     setInterval(sweepMinutes, 12 * 60 * 60 * 1000);
+
+    // Meeting agendas: the reminder the evening before the meeting (hourly; it
+    // sends only from 6 PM Sri Lanka time, once per meeting date)
+    const agendaReminders = async () => {
+      const agendas = require('./lib/agendas');
+      for (const [slug, tenant] of Object.entries(getTenants())) {
+        if (tenant.status !== 'active') continue;
+        try {
+          const n = await agendas.sendReminders(getPool(slug), slug);
+          if (n > 0) console.log(`[agendas] ${slug}: meeting reminders sent: ${n}`);
+        } catch (err) {
+          console.error(`[agendas] ${slug}: reminder run failed:`, err.message);
+        }
+      }
+    };
+    agendaReminders();
+    setInterval(agendaReminders, 60 * 60 * 1000);
     if (!privateFiles.ready()) console.warn('⚠ Private file storage not set up (meeting minutes uploads will be refused)');
   } catch (err) {
     console.error('✗ Failed to start server:', err.message);

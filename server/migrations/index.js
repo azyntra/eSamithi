@@ -651,6 +651,74 @@ async function memberSessionsYear(pool) {
       AND expires_at < DATE_ADD(NOW(), INTERVAL 365 DAY)`);
 }
 
+// 024 — Meeting Agendas (docs/MEETING-AGENDAS-REQUIREMENTS.md §5.1): a second
+// category on the Meeting Records engine. An agenda carries the meeting's
+// optional time and venue (per version), can link to the attendance event of
+// that meeting, and minutes can link to their agenda (both one-to-one). The
+// discussion columns record a Secretary closing or reopening suggestions; the
+// reminder column remembers which meeting date the day-before push went out for.
+async function meetingAgendas(pool) {
+  const colsOf = async (table) => {
+    const [rows] = await pool.query(
+      `SELECT COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+      [table]
+    );
+    return new Map(rows.map((r) => [r.COLUMN_NAME, String(r.COLUMN_TYPE)]));
+  };
+  const indexesOf = async (table) => {
+    const [rows] = await pool.query(
+      `SELECT DISTINCT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+      [table]
+    );
+    return new Set(rows.map((r) => r.INDEX_NAME));
+  };
+  const fksOf = async (table) => {
+    const [rows] = await pool.query(
+      `SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_TYPE = 'FOREIGN KEY'`,
+      [table]
+    );
+    return new Set(rows.map((r) => r.CONSTRAINT_NAME));
+  };
+
+  let cols = await colsOf('meeting_reports');
+  if (!cols.get('category').includes("'agenda'")) {
+    await pool.query("ALTER TABLE meeting_reports MODIFY category ENUM('minutes','agenda') NOT NULL DEFAULT 'minutes'");
+  }
+  const reportCols = [
+    ['agenda_report_id', 'INT NULL DEFAULT NULL'],
+    ['event_id', 'INT NULL DEFAULT NULL'],
+    ['discussion_closed_at', 'DATETIME NULL DEFAULT NULL'],
+    ['discussion_reopened_at', 'DATETIME NULL DEFAULT NULL'],
+    ['discussion_changed_by', 'VARCHAR(255) NULL DEFAULT NULL'],
+    ['reminder_sent_for', 'DATE NULL DEFAULT NULL']
+  ];
+  for (const [name, def] of reportCols) {
+    if (!cols.has(name)) await pool.query(`ALTER TABLE meeting_reports ADD COLUMN ${name} ${def}`);
+  }
+  const idx = await indexesOf('meeting_reports');
+  if (!idx.has('uq_mr_agenda_link')) await pool.query('ALTER TABLE meeting_reports ADD UNIQUE KEY uq_mr_agenda_link (agenda_report_id)');
+  if (!idx.has('uq_mr_event_link')) await pool.query('ALTER TABLE meeting_reports ADD UNIQUE KEY uq_mr_event_link (event_id)');
+  if (!idx.has('idx_mr_category')) await pool.query('ALTER TABLE meeting_reports ADD KEY idx_mr_category (category, deleted_at)');
+  const fks = await fksOf('meeting_reports');
+  if (!fks.has('fk_mr_agenda')) {
+    await pool.query('ALTER TABLE meeting_reports ADD CONSTRAINT fk_mr_agenda FOREIGN KEY (agenda_report_id) REFERENCES meeting_reports(id) ON DELETE SET NULL');
+  }
+  if (!fks.has('fk_mr_event')) {
+    await pool.query('ALTER TABLE meeting_reports ADD CONSTRAINT fk_mr_event FOREIGN KEY (event_id) REFERENCES society_events(id) ON DELETE SET NULL');
+  }
+
+  cols = await colsOf('meeting_report_versions');
+  if (!cols.has('meeting_time')) await pool.query('ALTER TABLE meeting_report_versions ADD COLUMN meeting_time TIME NULL DEFAULT NULL AFTER meeting_date');
+  if (!cols.has('venue')) await pool.query('ALTER TABLE meeting_report_versions ADD COLUMN venue VARCHAR(160) NULL DEFAULT NULL AFTER meeting_time');
+
+  cols = await colsOf('meeting_report_comments');
+  if (!cols.get('status').includes("'noted'")) {
+    await pool.query("ALTER TABLE meeting_report_comments MODIFY status ENUM('open','addressed','noted') NOT NULL DEFAULT 'open'");
+  }
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -672,5 +740,6 @@ module.exports = [
   { id: '020_officers', up: officers },
   { id: '021_meeting_records', up: meetingRecords },
   { id: '022_announcement_minutes', up: announcementMinutes },
-  { id: '023_member_sessions_year', up: memberSessionsYear }
+  { id: '023_member_sessions_year', up: memberSessionsYear },
+  { id: '024_meeting_agendas', up: meetingAgendas }
 ];

@@ -91,7 +91,13 @@ router.delete('/:id', async (req, res, next) => {
 // it came from the office or the member app.
 router.get('/:id/attendance', async (req, res, next) => {
   try {
-    res.json(await attendance.getRoster(getPool(), parseInt(req.params.id)));
+    const pool = getPool();
+    const id = parseInt(req.params.id);
+    const roster = await attendance.getRoster(pool, id);
+    // The agenda and minutes of this meeting, or agendas it could link to
+    // (docs/MEETING-AGENDAS-REQUIREMENTS.md §3.3); never fails the register
+    const meetingLinks = await require('../lib/agendas').linksForEvent(pool, id).catch(() => null);
+    res.json({ ...roster, meeting_links: meetingLinks });
   } catch (err) { next(err); }
 });
 

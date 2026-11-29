@@ -4,6 +4,7 @@ const files = require('./privateFiles');
 const media = require('./minutesMedia');
 const { sendPushToAllMembers, sendPushToMembers } = require('./push');
 const { societyToday } = require('./attendance');
+const agendas = require('./agendas');
 
 // Meeting minutes (docs/MEETING-MINUTES-REQUIREMENTS.md §5–§9). Routes resolve
 // WHO is acting into an actor and call these functions; every permission is
@@ -15,7 +16,15 @@ const { societyToday } = require('./attendance');
 //   canPublish, canModerate, canWithdraw
 // }
 
+// Meeting Agendas (docs/MEETING-AGENDAS-REQUIREMENTS.md) are a second category
+// on this engine: photo pages and PDF, no audio, optional time and venue, a
+// suggestions period that ends with the meeting day, and members see only the
+// latest version. Every category rule is decided here from report.category.
 const MAX_PAGES = 40;
+const MAX_PAGES_BY_CATEGORY = { minutes: 40, agenda: 20 };
+const CATEGORIES = ['minutes', 'agenda'];
+const maxPages = (category) => MAX_PAGES_BY_CATEGORY[category] || MAX_PAGES;
+const isAgenda = (report) => Boolean(report) && report.category === 'agenda';
 const MAX_AUDIO_BYTES = 80 * 1024 * 1024;
 const MAX_AUDIO_MS = 90 * 60 * 1000;
 const COMMENT_MAX = 1000;
@@ -49,11 +58,19 @@ const thumbName = (file) => file.replace(/\.jpg$/, '_t.jpg');
 
 function requirePublisher(actor) {
   if (!actor.canPublish) {
-    throw fail(403, actor.kind === 'member' ? 'NOT_SECRETARY' : 'NOT_PUBLISHER', 'Only the Secretary can prepare and publish meeting minutes');
+    throw fail(403, actor.kind === 'member' ? 'NOT_SECRETARY' : 'NOT_PUBLISHER', 'Only the Secretary can prepare and publish meeting records');
   }
 }
 
-function readDetails(body, { partial }) {
+// An absent category means minutes: every app build before agendas calls
+// without one (AG-API-1)
+function readCategory(value) {
+  if (value === undefined || value === null || value === '') return 'minutes';
+  if (!CATEGORIES.includes(value)) throw fail(400, 'BAD_CATEGORY', 'category must be minutes or agenda');
+  return value;
+}
+
+function readDetails(body, { partial, category = 'minutes' }) {
   const out = {};
   if (body.title !== undefined || !partial) {
     const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -63,13 +80,29 @@ function readDetails(body, { partial }) {
   if (body.meeting_date !== undefined || !partial) {
     const d = String(body.meeting_date || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw fail(400, 'MEETING_DATE_REQUIRED', 'Choose the date of the meeting');
-    if (d > societyToday()) throw fail(400, 'MEETING_DATE_FUTURE', 'The meeting date cannot be in the future');
+    // Minutes record a meeting that happened; an agenda is for one to come
+    if (category !== 'agenda' && d > societyToday()) throw fail(400, 'MEETING_DATE_FUTURE', 'The meeting date cannot be in the future');
     if (d < '2000-01-01') throw fail(400, 'MEETING_DATE_REQUIRED', 'Choose the date of the meeting');
     out.meeting_date = d;
   }
   if (body.change_summary !== undefined) {
     const s = typeof body.change_summary === 'string' ? body.change_summary.trim() : '';
     out.change_summary = s ? s.slice(0, 500) : null;
+  }
+  if (category === 'agenda') {
+    if (body.meeting_time !== undefined) {
+      const t = body.meeting_time === null ? '' : String(body.meeting_time).trim();
+      if (!t) out.meeting_time = null;
+      else {
+        const m = /^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/.exec(t);
+        if (!m) throw fail(400, 'BAD_TIME', 'Give the time as HH:MM (24-hour)');
+        out.meeting_time = `${m[1]}:${m[2]}:00`;
+      }
+    }
+    if (body.venue !== undefined) {
+      const v = typeof body.venue === 'string' ? body.venue.trim() : '';
+      out.venue = v ? v.slice(0, 160) : null;
+    }
   }
   return out;
 }
@@ -78,10 +111,10 @@ function readDetails(body, { partial }) {
 
 async function loadReport(db, reportId, { lock = false } = {}) {
   const [[report]] = await db.query(
-    `SELECT id, category, current_version_id, deleted_at FROM meeting_reports WHERE id = ?${lock ? ' FOR UPDATE' : ''}`,
+    `SELECT * FROM meeting_reports WHERE id = ?${lock ? ' FOR UPDATE' : ''}`,
     [reportId]
   );
-  if (!report || report.deleted_at) throw fail(404, 'NOT_FOUND', 'Meeting minutes not found');
+  if (!report || report.deleted_at) throw fail(404, 'NOT_FOUND', 'Meeting record not found');
   return report;
 }
 
@@ -118,13 +151,16 @@ function versionSummary(v) {
 }
 
 // One version with signed links to everything in it
-async function versionView(db, tenant, reportId, v, societyName) {
+async function versionView(db, tenant, reportId, v, societyName, category = 'minutes') {
   const pages = await pagesOf(db, v.id);
-  const pdfName = `${societyName || 'eSamithi'} minutes ${ymd(v.meeting_date)}${v.version_no ? ` v${v.version_no}` : ''}.pdf`;
+  const kind = category === 'agenda' ? 'agenda' : 'minutes';
+  const pdfName = `${societyName || 'eSamithi'} ${kind} ${ymd(v.meeting_date)}${v.version_no ? ` v${v.version_no}` : ''}.pdf`;
   return {
     ...versionSummary(v),
     title: v.title,
     meeting_date: ymd(v.meeting_date),
+    meeting_time: agendas.hhmm(v.meeting_time),
+    venue: v.venue || null,
     page_count: pages.length,
     pages: pages.map((p, i) => ({
       id: p.id,
@@ -154,15 +190,24 @@ async function societyName(db) {
 }
 
 // Browse (§4.3). Members and plain staff see published reports; publishers can
-// also list drafts, admins withdrawn versions.
-async function browse(pool, actor, { year, month, status = 'published', page = 1 } = {}) {
+// also list drafts, admins withdrawn versions. One category at a time, minutes
+// when none is named. Agendas can be split into upcoming (soonest first) and
+// past (most recent first) by Sri Lanka's today (AGENDAS §4.3).
+async function browse(pool, actor, { category, when, year, month, status = 'published', page = 1 } = {}) {
+  const cat = readCategory(category);
   const limit = 50;
   const offset = (Math.max(1, Number(page) || 1) - 1) * limit;
-  const filters = [];
-  const params = [];
+  const today = agendas.colombo().date;
+  const filters = ['r.category = ?'];
+  const params = [cat];
   if (year) { filters.push('YEAR(v.meeting_date) = ?'); params.push(Number(year)); }
   if (month) { filters.push('MONTH(v.meeting_date) = ?'); params.push(Number(month)); }
-  const where = filters.length ? ` AND ${filters.join(' AND ')}` : '';
+  if (cat === 'agenda' && when === 'upcoming') { filters.push('v.meeting_date >= ?'); params.push(today); }
+  if (cat === 'agenda' && when === 'past') { filters.push('v.meeting_date < ?'); params.push(today); }
+  const where = ` AND ${filters.join(' AND ')}`;
+  const order = cat === 'agenda' && when === 'upcoming'
+    ? 'v.meeting_date ASC, v.meeting_time IS NULL, v.meeting_time ASC, v.published_at ASC, r.id ASC'
+    : 'v.meeting_date DESC, v.meeting_time IS NULL, v.meeting_time DESC, v.published_at DESC, r.id DESC';
 
   let join;
   if (status === 'drafts') {
@@ -176,45 +221,78 @@ async function browse(pool, actor, { year, month, status = 'published', page = 1
   }
 
   const [rows] = await pool.query(
-    `SELECT r.id, v.title, DATE_FORMAT(v.meeting_date, '%Y-%m-%d') AS meeting_date, v.version_no, v.state,
+    `SELECT r.id, r.category, r.event_id, r.discussion_closed_at, r.discussion_reopened_at,
+            v.title, DATE_FORMAT(v.meeting_date, '%Y-%m-%d') AS meeting_date, v.meeting_time, v.venue, v.version_no, v.state,
             v.published_at, v.updated_at, v.page_count, v.audio_ms, (v.audio_file IS NOT NULL) AS has_audio,
             v.author_name, v.withdrawn_at,
             (SELECT COUNT(*) FROM meeting_report_comments c WHERE c.report_id = r.id AND c.parent_id IS NULL
                AND c.deleted_at IS NULL AND c.hidden_at IS NULL) AS comment_count,
             (SELECT COUNT(*) FROM meeting_report_comments c WHERE c.report_id = r.id AND c.parent_id IS NULL
-               AND c.deleted_at IS NULL AND c.hidden_at IS NULL AND c.status = 'open') AS open_comment_count
+               AND c.deleted_at IS NULL AND c.hidden_at IS NULL AND c.status = 'open') AS open_comment_count,
+            (SELECT m.id FROM meeting_reports m WHERE m.agenda_report_id = r.id AND m.deleted_at IS NULL LIMIT 1) AS minutes_id
        FROM meeting_reports r ${join}
       WHERE r.deleted_at IS NULL${where}
-      ORDER BY v.meeting_date DESC, v.published_at DESC, r.id DESC
+      ORDER BY ${order}
       LIMIT ? OFFSET ?`,
     [...params, limit + 1, offset]
   );
   const [years] = await pool.query(
-    `SELECT DISTINCT YEAR(v.meeting_date) AS y FROM meeting_reports r ${join} WHERE r.deleted_at IS NULL ORDER BY y DESC`
+    `SELECT DISTINCT YEAR(v.meeting_date) AS y FROM meeting_reports r ${join} WHERE r.deleted_at IS NULL AND r.category = ? ORDER BY y DESC`,
+    [cat]
   );
   return {
+    category: cat,
+    today,
     years: years.map((r) => Number(r.y)),
-    items: rows.slice(0, limit).map((r) => ({
-      ...r,
-      has_audio: Number(r.has_audio) === 1,
-      comment_count: Number(r.comment_count),
-      open_comment_count: Number(r.open_comment_count)
-    })),
+    items: rows.slice(0, limit).map((r) => {
+      const item = {
+        id: r.id,
+        title: r.title,
+        meeting_date: r.meeting_date,
+        version_no: r.version_no,
+        state: r.state,
+        published_at: r.published_at,
+        updated_at: r.updated_at,
+        page_count: r.page_count,
+        audio_ms: r.audio_ms,
+        has_audio: Number(r.has_audio) === 1,
+        author_name: r.author_name,
+        withdrawn_at: r.withdrawn_at,
+        comment_count: Number(r.comment_count),
+        open_comment_count: Number(r.open_comment_count)
+      };
+      if (cat !== 'agenda') return item;
+      const memberView = actor.kind === 'member' && !actor.canPublish;
+      return {
+        ...item,
+        meeting_time: agendas.hhmm(r.meeting_time),
+        venue: r.venue || null,
+        timing: agendas.timing(r.meeting_date, today),
+        updated: Number(r.version_no) > 1,
+        discussion_open: agendas.discussionState(r, r.meeting_date).open,
+        has_minutes: Boolean(r.minutes_id),
+        has_event: memberView ? undefined : Boolean(r.event_id)
+      };
+    }),
     has_more: rows.length > limit
   };
 }
 
-// A report as a reader sees it: the latest published version (or versionNo)
+// A report as a reader sees it: the latest published version (or versionNo).
+// Members see only the latest version of an agenda (AGENDAS A3): no version
+// list, no older version.
 async function getReport(pool, tenant, actor, reportId, versionNo) {
   const report = await loadReport(pool, reportId);
+  const hideHistory = isAgenda(report) && actor.kind === 'member' && !actor.canPublish;
   let v;
   if (versionNo !== undefined) {
+    if (hideHistory) throw fail(403, 'FORBIDDEN', 'Earlier versions of an agenda are kept by the office');
     const [[row]] = await pool.query('SELECT * FROM meeting_report_versions WHERE report_id = ? AND version_no = ?', [reportId, Number(versionNo)]);
     if (!row) throw fail(404, 'NOT_FOUND', 'That version does not exist');
     if (row.state === 'withdrawn' && !actor.canWithdraw) throw fail(410, 'VERSION_WITHDRAWN', 'This version was withdrawn by the society');
     v = row;
   } else {
-    if (!report.current_version_id) throw fail(404, 'NOT_FOUND', 'Meeting minutes not found');
+    if (!report.current_version_id) throw fail(404, 'NOT_FOUND', 'Meeting record not found');
     const [[row]] = await pool.query('SELECT * FROM meeting_report_versions WHERE id = ?', [report.current_version_id]);
     v = row;
   }
@@ -229,11 +307,29 @@ async function getReport(pool, tenant, actor, reportId, versionNo) {
     hasDraft = Boolean(d);
   }
   const latest = versions.find((x) => x.state === 'published');
-  return {
+  const out = {
     report: { id: report.id, category: report.category, latest_version_no: latest ? latest.version_no : null, has_draft: hasDraft },
-    version: await versionView(pool, tenant, reportId, v, await societyName(pool)),
-    versions: versions.map(versionSummary)
+    version: await versionView(pool, tenant, reportId, v, await societyName(pool), report.category),
+    versions: hideHistory ? [] : versions.map(versionSummary),
+    links: await agendas.linksFor(pool, actor, report)
   };
+  if (isAgenda(report)) {
+    const [[first]] = await pool.query(
+      "SELECT MIN(published_at) AS at FROM meeting_report_versions WHERE report_id = ? AND state IN ('published','withdrawn')",
+      [reportId]
+    );
+    const current = latest || v;
+    out.agenda = {
+      meeting_time: agendas.hhmm(current.meeting_time),
+      venue: current.venue || null,
+      first_published_at: first ? first.at : null,
+      last_updated_at: current.version_no > 1 ? current.published_at : null,
+      change_note: current.version_no > 1 ? current.change_summary : null,
+      timing: agendas.timing(current.meeting_date),
+      discussion: agendas.discussionState(report, current.meeting_date)
+    };
+  }
+  return out;
 }
 
 // ── Drafts (Secretary / office publisher) ───────────────────
@@ -241,7 +337,7 @@ async function getReport(pool, tenant, actor, reportId, versionNo) {
 async function draftView(pool, tenant, reportId) {
   const report = await loadReport(pool, reportId);
   const draft = await loadDraft(pool, reportId);
-  const view = await versionView(pool, tenant, reportId, draft, await societyName(pool));
+  const view = await versionView(pool, tenant, reportId, draft, await societyName(pool), report.category);
   const pages = await pagesOf(pool, draft.id);
   const fresh = draft.pdf_file && draft.pdf_hash === media.pagesHash(pages.map((p) => p.file));
   const [uploads] = await pool.query(
@@ -249,8 +345,12 @@ async function draftView(pool, tenant, reportId) {
     [draft.id]
   );
   const [[{ n }]] = await pool.query("SELECT COALESCE(MAX(version_no), 0) AS n FROM meeting_report_versions WHERE report_id = ? AND state <> 'draft'", [reportId]);
+  const date = ymd(draft.meeting_date);
   return {
     report_id: report.id,
+    category: report.category,
+    warnings: isAgenda(report) && date < agendas.colombo().date ? ['MEETING_DATE_PAST'] : [],
+    links: await agendas.linksFor(pool, { kind: 'staff', canPublish: true }, report),
     is_revision: Number(n) > 0,
     next_version_no: Number(n) + 1,
     updated_at: draft.updated_at,
@@ -259,7 +359,7 @@ async function draftView(pool, tenant, reportId) {
     pdf_url: fresh ? view.pdf_url : null,
     pdf_stale: !fresh,
     audio_uploads: uploads,
-    max_pages: MAX_PAGES
+    max_pages: maxPages(report.category)
   };
 }
 
@@ -267,17 +367,18 @@ async function createReport(pool, tenant, actor, body) {
   requirePublisher(actor);
   const ref = body.client_ref;
   if (!UUID.test(String(ref || ''))) throw fail(400, 'CLIENT_REF_REQUIRED', 'client_ref must be a UUID');
-  const details = readDetails(body, { partial: false });
+  const category = readCategory(body.category);
+  const details = readDetails(body, { partial: false, category });
   const reportId = await withTx(pool, async (conn) => {
     const [[existing]] = await conn.query('SELECT id FROM meeting_reports WHERE client_ref = ?', [ref]);
     if (existing) return existing.id;
     const [r] = await conn.query(
       'INSERT INTO meeting_reports (category, created_by_member_id, created_by_user_id, client_ref) VALUES (?, ?, ?, ?)',
-      ['minutes', actor.memberId || null, actor.userId || null, ref]
+      [category, actor.memberId || null, actor.userId || null, ref]
     );
     await conn.query(
-      'INSERT INTO meeting_report_versions (report_id, title, meeting_date) VALUES (?, ?, ?)',
-      [r.insertId, details.title, details.meeting_date]
+      'INSERT INTO meeting_report_versions (report_id, title, meeting_date, meeting_time, venue) VALUES (?, ?, ?, ?, ?)',
+      [r.insertId, details.title, details.meeting_date, details.meeting_time || null, details.venue || null]
     );
     return r.insertId;
   }).catch(async (err) => {
@@ -301,9 +402,9 @@ async function startRevision(pool, tenant, actor, reportId) {
     if (!report.current_version_id) throw fail(409, 'NOT_PUBLISHED', 'Publish the report before updating it');
     const [[v]] = await conn.query('SELECT * FROM meeting_report_versions WHERE id = ?', [report.current_version_id]);
     const [r] = await conn.query(
-      `INSERT INTO meeting_report_versions (report_id, title, meeting_date, page_count, audio_file, audio_ms, audio_bytes, audio_mime)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [reportId, v.title, ymd(v.meeting_date), v.page_count, v.audio_file, v.audio_ms, v.audio_bytes, v.audio_mime]
+      `INSERT INTO meeting_report_versions (report_id, title, meeting_date, meeting_time, venue, page_count, audio_file, audio_ms, audio_bytes, audio_mime)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [reportId, v.title, ymd(v.meeting_date), v.meeting_time, v.venue, v.page_count, v.audio_file, v.audio_ms, v.audio_bytes, v.audio_mime]
     );
     await conn.query(
       `INSERT INTO meeting_report_pages (version_id, position, file, thumb, rotation, width, height, bytes, client_ref)
@@ -316,7 +417,8 @@ async function startRevision(pool, tenant, actor, reportId) {
 
 async function updateDraft(pool, tenant, actor, reportId, body) {
   requirePublisher(actor);
-  const changes = readDetails(body, { partial: true });
+  const report = await loadReport(pool, reportId);
+  const changes = readDetails(body, { partial: true, category: report.category });
   if (Object.keys(changes).length) {
     const draft = await loadDraft(pool, reportId);
     await pool.query('UPDATE meeting_report_versions SET ? WHERE id = ?', [changes, draft.id]);
@@ -357,10 +459,12 @@ async function addPage(pool, tenant, actor, reportId, { clientRef, buffer, repla
   files.assertReady();
   if (!UUID.test(String(clientRef || ''))) throw fail(400, 'CLIENT_REF_REQUIRED', 'client_ref must be a UUID');
   if (!buffer || !buffer.length) throw fail(400, 'PHOTO_REQUIRED', 'Choose a photo of the page');
+  const report = await loadReport(pool, reportId);
+  const limit = maxPages(report.category);
   const draft = await loadDraft(pool, reportId);
   const [[dupe]] = await pool.query('SELECT id FROM meeting_report_pages WHERE version_id = ? AND client_ref = ?', [draft.id, clientRef]);
   if (dupe) return draftView(pool, tenant, reportId);
-  if (!replacePageId && draft.page_count >= MAX_PAGES) throw fail(400, 'TOO_MANY_PAGES', `A report can have at most ${MAX_PAGES} pages`);
+  if (!replacePageId && draft.page_count >= limit) throw fail(400, 'TOO_MANY_PAGES', `This can have at most ${limit} pages`);
 
   const processed = await media.processPage(buffer);
   const file = await writePage(tenant, reportId, processed);
@@ -376,7 +480,7 @@ async function addPage(pool, tenant, actor, reportId, { clientRef, buffer, repla
         replaced = old.file;
       } else {
         const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM meeting_report_pages WHERE version_id = ?', [d.id]);
-        if (Number(n) >= MAX_PAGES) throw fail(400, 'TOO_MANY_PAGES', `A report can have at most ${MAX_PAGES} pages`);
+        if (Number(n) >= limit) throw fail(400, 'TOO_MANY_PAGES', `This can have at most ${limit} pages`);
         const [[{ p }]] = await conn.query('SELECT COALESCE(MAX(position), 0) AS p FROM meeting_report_pages WHERE version_id = ?', [d.id]);
         await conn.query('INSERT INTO meeting_report_pages SET ?', [{ ...row, version_id: d.id, position: Number(p) + 1 }]);
         await conn.query('UPDATE meeting_report_versions SET page_count = ? WHERE id = ?', [Number(n) + 1, d.id]);
@@ -473,6 +577,7 @@ async function initAudio(pool, tenant, actor, reportId, body) {
   const duration = body.duration_ms === undefined || body.duration_ms === null ? null : Number(body.duration_ms);
   if (duration !== null && (!Number.isFinite(duration) || duration < 0)) throw fail(400, 'BAD_DURATION', 'duration_ms must be a number');
   if (duration !== null && duration > MAX_AUDIO_MS) throw fail(400, 'AUDIO_TOO_LONG', 'The recording is longer than 90 minutes');
+  if (isAgenda(await loadReport(pool, reportId))) throw fail(400, 'UNSUPPORTED_FOR_CATEGORY', 'An agenda has no recording');
   const draft = await loadDraft(pool, reportId);
 
   const [[existing]] = await pool.query('SELECT * FROM meeting_audio_uploads WHERE id = ?', [id]);
@@ -564,6 +669,7 @@ async function deleteAudio(pool, tenant, actor, reportId) {
 // Build the draft's PDF if its pages changed since the last build
 async function ensurePdf(pool, tenant, reportId) {
   files.assertReady();
+  const report = await loadReport(pool, reportId);
   const draft = await loadDraft(pool, reportId);
   const pages = await pagesOf(pool, draft.id);
   if (pages.length === 0) throw fail(409, 'DRAFT_INCOMPLETE', 'Add at least one page first');
@@ -574,7 +680,7 @@ async function ensurePdf(pool, tenant, reportId) {
     pdf = await media.buildPdf(pages.map((p) => absOf(tenant, reportId, p.file)), {
       title: draft.title,
       author: (await societyName(pool)) || undefined,
-      subject: `Meeting minutes ${ymd(draft.meeting_date)}`
+      subject: `${isAgenda(report) ? 'Meeting agenda' : 'Meeting minutes'} ${ymd(draft.meeting_date)}`
     });
   } catch (err) {
     console.error('[minutes] PDF build failed:', err.message);
@@ -596,6 +702,14 @@ async function previewPdf(pool, tenant, actor, reportId) {
 
 // ── Publish (§7.4) ──────────────────────────────────────────
 
+function agendaNoticeText(d, versionNo, changeNote) {
+  const when = [ymd(d.meeting_date), agendas.hhmm(d.meeting_time), d.venue].filter(Boolean).join(', ');
+  if (versionNo > 1) {
+    return { title: d.title, body: `න්‍යාය පත්‍රය යාවත්කාලීන කෙරිණි · Agenda updated — ${when}${changeNote ? `. ${changeNote}` : ''}`.slice(0, 1000) };
+  }
+  return { title: d.title, body: `රැස්වීම් න්‍යාය පත්‍රය · Meeting agenda — ${when}. ඔබේ යෝජනා එක් කරන්න · Add your suggestions.` };
+}
+
 function noticeText(title, meetingDate, versionNo) {
   return versionNo > 1
     ? { title, body: `සභා වාර්තාව යාවත්කාලීන කෙරිණි (v${versionNo}) · Meeting minutes updated (v${versionNo}) — ${meetingDate}` }
@@ -616,7 +730,8 @@ async function publish(pool, tenant, actor, reportId, body) {
   const prior = await already();
   if (prior) return prior;
 
-  await loadReport(pool, reportId);
+  const report = await loadReport(pool, reportId);
+  const agenda = isAgenda(report);
   const draft = await loadDraft(pool, reportId);
   if (draft.page_count < 1) throw fail(409, 'DRAFT_INCOMPLETE', 'Add at least one page before publishing');
   const [[{ pending }]] = await pool.query(
@@ -627,8 +742,20 @@ async function publish(pool, tenant, actor, reportId, body) {
   const [[{ n: published }]] = await pool.query("SELECT COUNT(*) AS n FROM meeting_report_versions WHERE report_id = ? AND state <> 'draft'", [reportId]);
   const isRevision = Number(published) > 0;
   const summary = body.change_summary !== undefined ? readDetails({ change_summary: body.change_summary }, { partial: true }).change_summary : draft.change_summary;
-  if (isRevision && !summary) throw fail(400, 'CHANGE_SUMMARY_REQUIRED', 'Say briefly what changed in this version');
-  const notify = isRevision ? body.notify === true : true;
+  // Minutes need a change summary on a revision; an agenda's note is optional
+  if (isRevision && !summary && !agenda) throw fail(400, 'CHANGE_SUMMARY_REQUIRED', 'Say briefly what changed in this version');
+  let notify = isRevision ? body.notify === true : true;
+  let previous = null;
+  if (agenda && isRevision) {
+    const [[cur]] = await pool.query('SELECT meeting_date, meeting_time, venue FROM meeting_report_versions WHERE id = ?', [report.current_version_id]);
+    previous = cur || null;
+    // AG-PUB-2: unless the publisher says, notify when the date, time or venue moved
+    if (body.notify === undefined && previous) {
+      notify = ymd(previous.meeting_date) !== ymd(draft.meeting_date)
+        || agendas.hhmm(previous.meeting_time) !== agendas.hhmm(draft.meeting_time)
+        || (previous.venue || '') !== (draft.venue || '');
+    }
+  }
 
   await ensurePdf(pool, tenant, reportId);
 
@@ -653,12 +780,21 @@ async function publish(pool, tenant, actor, reportId, body) {
         [versionNo, ref, summary || null, notify ? 1 : 0, actor.memberId || null, actor.userId || null, actor.name, actor.position, actor.ref || null, d.id]
       );
       await conn.query('UPDATE meeting_reports SET current_version_id = ? WHERE id = ?', [d.id, reportId]);
-      const text = noticeText(d.title, ymd(d.meeting_date), versionNo);
+      const text = agenda ? agendaNoticeText(d, versionNo, summary) : noticeText(d.title, ymd(d.meeting_date), versionNo);
       if (notify) {
+        // An agenda notice carries the meeting date, so it leaves the app the
+        // day after the meeting (AG-NTC-1)
         await conn.query(
-          `INSERT INTO announcements (type, title, body, created_by, meeting_report_id, meeting_version_id)
-           VALUES ('minutes', ?, ?, ?, ?, ?)`,
-          [text.title.slice(0, 255), text.body, actor.userId || null, reportId, d.id]
+          `INSERT INTO announcements (type, title, body, created_by, meeting_report_id, meeting_version_id, event_date)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [agenda ? 'agenda' : 'minutes', text.title.slice(0, 255), text.body, actor.userId || null, reportId, d.id, agenda ? ymd(d.meeting_date) : null]
+        );
+      }
+      if (agenda) {
+        // Earlier notices and a reminder follow a moved meeting date
+        await conn.query(
+          "UPDATE announcements SET event_date = ? WHERE meeting_report_id = ? AND type IN ('agenda','agenda_rem')",
+          [ymd(d.meeting_date), reportId]
         );
       }
       const [[v]] = await conn.query('SELECT published_at FROM meeting_report_versions WHERE id = ?', [d.id]);
@@ -678,7 +814,7 @@ async function publish(pool, tenant, actor, reportId, body) {
     sendPushToAllMembers(pool, {
       title: result.text.title,
       body: result.text.body,
-      data: { type: 'minutes', report_id: result.report_id, v: result.version_no, sam: tenant }
+      data: { type: agenda ? 'agenda' : 'minutes', report_id: result.report_id, v: result.version_no, sam: tenant }
     });
   }
   delete result.text;
@@ -699,7 +835,11 @@ async function discardDraft(pool, tenant, actor, reportId) {
     await conn.query('DELETE FROM meeting_report_pages WHERE version_id = ?', [draft.id]);
     await conn.query('DELETE FROM meeting_report_versions WHERE id = ?', [draft.id]);
     const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM meeting_report_versions WHERE report_id = ?', [reportId]);
-    if (Number(n) === 0) await conn.query('UPDATE meeting_reports SET deleted_at = NOW() WHERE id = ?', [reportId]);
+    if (Number(n) === 0) {
+      // A never-published record goes, and so do links to and from it (AG-LINK-8)
+      await conn.query('UPDATE meeting_reports SET deleted_at = NOW(), event_id = NULL, agenda_report_id = NULL WHERE id = ?', [reportId]);
+      await conn.query('UPDATE meeting_reports SET agenda_report_id = NULL WHERE agenda_report_id = ?', [reportId]);
+    }
   });
   await removeUnusedPageFiles(pool, tenant, reportId, pageFiles);
   await removeUnusedVersionFile(pool, tenant, reportId, 'pdf_file', draft.pdf_file);
@@ -710,17 +850,36 @@ async function discardDraft(pool, tenant, actor, reportId) {
 // The Secretary's starting point: drafts, recent reports, comments to answer
 async function secretaryHub(pool, actor) {
   requirePublisher(actor);
-  const [drafts] = await pool.query(
-    `SELECT r.id AS report_id, v.title, DATE_FORMAT(v.meeting_date, '%Y-%m-%d') AS meeting_date, v.page_count,
-            v.audio_ms, v.updated_at, (r.current_version_id IS NOT NULL) AS is_revision
-       FROM meeting_report_versions v JOIN meeting_reports r ON r.id = v.report_id
-      WHERE v.state = 'draft' AND r.deleted_at IS NULL ORDER BY v.updated_at DESC`
-  );
-  const recent = await browse(pool, actor, {});
-  return {
-    drafts: drafts.map((d) => ({ ...d, is_revision: Number(d.is_revision) === 1 })),
+  const draftsOf = async (category) => {
+    const [rows] = await pool.query(
+      `SELECT r.id AS report_id, v.title, DATE_FORMAT(v.meeting_date, '%Y-%m-%d') AS meeting_date, v.meeting_time, v.venue, v.page_count,
+              v.audio_ms, v.updated_at, (r.current_version_id IS NOT NULL) AS is_revision
+         FROM meeting_report_versions v JOIN meeting_reports r ON r.id = v.report_id
+        WHERE v.state = 'draft' AND r.deleted_at IS NULL AND r.category = ? ORDER BY v.updated_at DESC`,
+      [category]
+    );
+    return rows.map((d) => ({ ...d, meeting_time: agendas.hhmm(d.meeting_time), is_revision: Number(d.is_revision) === 1 }));
+  };
+  const minutesDrafts = await draftsOf('minutes');
+  const recent = await browse(pool, actor, { category: 'minutes' });
+  const minutes = {
+    drafts: minutesDrafts,
     published: recent.items.slice(0, 20),
     open_comments: recent.items.reduce((s, r) => s + r.open_comment_count, 0)
+  };
+  const upcoming = await browse(pool, actor, { category: 'agenda', when: 'upcoming' });
+  const past = await browse(pool, actor, { category: 'agenda', when: 'past' });
+  const agendaItems = upcoming.items.slice(0, 20);
+  return {
+    // Builds before agendas read these three: minutes only
+    ...minutes,
+    minutes,
+    agendas: {
+      drafts: await draftsOf('agenda'),
+      upcoming: agendaItems,
+      recent_past: past.items.slice(0, 5),
+      open_suggestions: agendaItems.reduce((s, r) => s + r.open_comment_count, 0)
+    }
   };
 }
 
@@ -751,15 +910,28 @@ async function setWithdrawn(pool, actor, reportId, versionNo, withdraw, reason) 
       [reportId]
     );
     await conn.query('UPDATE meeting_reports SET current_version_id = ? WHERE id = ?', [latest ? latest.id : null, reportId]);
+    // Nothing published is left: its reminder notice goes too
+    if (!latest) await conn.query("UPDATE announcements SET is_active = 0 WHERE meeting_report_id = ? AND type = 'agenda_rem'", [reportId]);
+    else if (!withdraw) await conn.query("UPDATE announcements SET is_active = 1 WHERE meeting_report_id = ? AND type = 'agenda_rem'", [reportId]);
   });
   return { success: true };
 }
 
 // ── Comments (§8.1.4) ───────────────────────────────────────
 
+// The meeting date that decides an agenda's suggestions period: the published
+// version's, or the draft's before the first publication
+async function currentMeetingDate(db, report) {
+  const [[v]] = report.current_version_id
+    ? await db.query('SELECT meeting_date FROM meeting_report_versions WHERE id = ?', [report.current_version_id])
+    : await db.query("SELECT meeting_date FROM meeting_report_versions WHERE report_id = ? AND state = 'draft'", [report.id]);
+  return v ? v.meeting_date : null;
+}
+
 async function listComments(pool, actor, reportId) {
   const report = await loadReport(pool, reportId);
-  if (!report.current_version_id && !actor.canPublish) throw fail(404, 'NOT_FOUND', 'Meeting minutes not found');
+  if (!report.current_version_id && !actor.canPublish) throw fail(404, 'NOT_FOUND', 'Meeting record not found');
+  const discussion = isAgenda(report) ? agendas.discussionState(report, await currentMeetingDate(pool, report)) : null;
   const [rows] = await pool.query(
     `SELECT c.*, v.version_no, av.version_no AS addressed_in_version_no
        FROM meeting_report_comments c
@@ -769,6 +941,8 @@ async function listComments(pool, actor, reportId) {
     [reportId]
   );
   return {
+    category: report.category,
+    discussion,
     items: rows.map((c) => {
       const hidden = Boolean(c.hidden_at);
       const deleted = Boolean(c.deleted_at);
@@ -814,14 +988,15 @@ async function notifySecretary(pool, tenant, reportId, authorMemberId) {
     );
     if (!sec || sec.member_id === authorMemberId) return;
     const [[v]] = await pool.query(
-      'SELECT v.title FROM meeting_reports r JOIN meeting_report_versions v ON v.id = r.current_version_id WHERE r.id = ?',
+      'SELECT v.title, r.category FROM meeting_reports r JOIN meeting_report_versions v ON v.id = r.current_version_id WHERE r.id = ?',
       [reportId]
     );
     lastCommentPush.set(key, now);
+    const agenda = v && v.category === 'agenda';
     sendPushToMembers(pool, [sec.member_id], {
-      title: 'සභා වාර්තාවට අදහසක් · New comment on the minutes',
+      title: agenda ? 'න්‍යාය පත්‍රයට යෝජනාවක් · New suggestion on the agenda' : 'සභා වාර්තාවට අදහසක් · New comment on the minutes',
       body: v ? v.title : '',
-      data: { type: 'minutes_comment', report_id: Number(reportId), sam: tenant }
+      data: { type: agenda ? 'agenda_secretary' : 'minutes_comment', report_id: Number(reportId), sam: tenant }
     });
   } catch (err) {
     console.error('[minutes] comment push skipped:', err.message);
@@ -834,10 +1009,12 @@ async function addComment(pool, tenant, actor, reportId, body) {
   if (!UUID.test(ref)) throw fail(400, 'CLIENT_REF_REQUIRED', 'client_ref must be a UUID');
   const text = readBody(body.body);
   const report = await loadReport(pool, reportId);
-  if (!report.current_version_id) throw fail(404, 'NOT_FOUND', 'Meeting minutes not found');
+  if (!report.current_version_id) throw fail(404, 'NOT_FOUND', 'Meeting record not found');
 
   const [[dupe]] = await pool.query('SELECT id FROM meeting_report_comments WHERE report_id = ? AND client_ref = ?', [reportId, ref]);
   if (dupe) return { id: dupe.id, already: true };
+  const agenda = isAgenda(report);
+  if (agenda) agendas.assertDiscussionOpen(report, await currentMeetingDate(pool, report));
 
   let versionId = report.current_version_id;
   if (body.version_no !== undefined && body.version_no !== null) {
@@ -849,7 +1026,9 @@ async function addComment(pool, tenant, actor, reportId, body) {
   if (body.parent_id !== undefined && body.parent_id !== null) {
     const [[parent]] = await pool.query('SELECT id, parent_id, author_member_id FROM meeting_report_comments WHERE id = ? AND report_id = ?', [Number(body.parent_id), reportId]);
     if (!parent || parent.parent_id) throw fail(400, 'BAD_PARENT', 'You can only reply to a comment, not to a reply');
-    if (parent.author_member_id !== actor.memberId && !actor.canPublish) throw fail(403, 'FORBIDDEN', 'You can add to your own comment only');
+    // Minutes: a member adds to their own correction. Agendas: any member
+    // replies under a suggestion, so a discussion stays together (brief)
+    if (!agenda && parent.author_member_id !== actor.memberId && !actor.canPublish) throw fail(403, 'FORBIDDEN', 'You can add to your own comment only');
     parentId = parent.id;
   }
   try {
@@ -880,6 +1059,7 @@ async function replyToComment(pool, actor, commentId, body) {
   const parent = await loadComment(pool, commentId);
   if (parent.parent_id) throw fail(400, 'BAD_PARENT', 'Reply to the comment, not to a reply');
   const report = await loadReport(pool, parent.report_id);
+  if (isAgenda(report)) agendas.assertDiscussionOpen(report, await currentMeetingDate(pool, report));
   const text = readBody(body.body);
   const ref = UUID.test(String(body.client_ref || '')) ? body.client_ref : require('crypto').randomUUID();
   const [[dupe]] = await pool.query('SELECT id FROM meeting_report_comments WHERE report_id = ? AND client_ref = ?', [parent.report_id, ref]);
@@ -894,8 +1074,10 @@ async function replyToComment(pool, actor, commentId, body) {
 }
 
 async function setAddressed(pool, tenant, actor, commentId, body) {
-  requirePublisher(actor);
   const c = await loadComment(pool, commentId);
+  const report = await loadReport(pool, c.report_id);
+  if (isAgenda(report)) return setAgendaStatus(pool, tenant, actor, c, body.status === 'open' ? 'open' : 'addressed');
+  requirePublisher(actor);
   if (c.parent_id) throw fail(400, 'BAD_PARENT', 'Only a comment, not a reply, is marked addressed');
   if (body.status === 'open') {
     await pool.query("UPDATE meeting_report_comments SET status = 'open', addressed_in_version_id = NULL, addressed_at = NULL, addressed_by_name = NULL WHERE id = ?", [c.id]);
@@ -919,6 +1101,45 @@ async function setAddressed(pool, tenant, actor, commentId, body) {
     });
   }
   return { success: true };
+}
+
+// Agenda suggestions: Added to agenda (status 'addressed', against the version
+// current now) / Noted / back to open. The Secretary and office moderators may
+// set it (AGENDAS §2.2); the author hears when theirs is added (§7.7).
+async function setAgendaStatus(pool, tenant, actor, c, status) {
+  if (!actor.canPublish && !actor.canModerate) throw fail(403, 'FORBIDDEN', 'You cannot change the status of suggestions');
+  if (c.parent_id) throw fail(400, 'BAD_PARENT', 'Only a suggestion, not a reply, gets a status');
+  if (status === 'open') {
+    await pool.query("UPDATE meeting_report_comments SET status = 'open', addressed_in_version_id = NULL, addressed_at = NULL, addressed_by_name = NULL WHERE id = ?", [c.id]);
+    return { success: true };
+  }
+  const report = await loadReport(pool, c.report_id);
+  await pool.query(
+    'UPDATE meeting_report_comments SET status = ?, addressed_in_version_id = ?, addressed_at = NOW(), addressed_by_name = ? WHERE id = ?',
+    [status, status === 'addressed' ? report.current_version_id : null, actor.name, c.id]
+  );
+  if (status === 'addressed' && c.status !== 'addressed' && c.author_member_id && c.author_member_id !== actor.memberId) {
+    sendPushToMembers(pool, [c.author_member_id], {
+      title: 'ඔබේ යෝජනාව න්‍යාය පත්‍රයට එක් කළා · Your suggestion was added to the agenda',
+      body: c.body.slice(0, 120),
+      data: { type: 'agenda_comment', report_id: c.report_id, comment_id: c.id, sam: tenant }
+    });
+  }
+  return { success: true };
+}
+
+async function setNoted(pool, tenant, actor, commentId) {
+  const c = await loadComment(pool, commentId);
+  const report = await loadReport(pool, c.report_id);
+  if (!isAgenda(report)) throw fail(400, 'UNSUPPORTED_FOR_CATEGORY', 'Only an agenda suggestion can be marked noted');
+  return setAgendaStatus(pool, tenant, actor, c, 'noted');
+}
+
+async function reopenComment(pool, tenant, actor, commentId) {
+  const c = await loadComment(pool, commentId);
+  const report = await loadReport(pool, c.report_id);
+  if (isAgenda(report)) return setAgendaStatus(pool, tenant, actor, c, 'open');
+  return setAddressed(pool, tenant, actor, commentId, { status: 'open' });
 }
 
 async function setHidden(pool, actor, commentId, hide, reason) {
@@ -951,10 +1172,11 @@ async function reportComment(pool, actor, commentId) {
   if (actor.kind !== 'member') throw fail(403, 'FORBIDDEN', 'Reports come from members in the app');
   const c = await loadComment(pool, commentId);
   const [[v]] = await pool.query(
-    'SELECT v.title FROM meeting_reports r LEFT JOIN meeting_report_versions v ON v.id = r.current_version_id WHERE r.id = ?',
+    'SELECT v.title, r.category FROM meeting_reports r LEFT JOIN meeting_report_versions v ON v.id = r.current_version_id WHERE r.id = ?',
     [c.report_id]
   );
-  const message = `Reported comment #${c.id} on meeting minutes "${v && v.title ? v.title : `#${c.report_id}`}" (report ${c.report_id}) by ${c.author_name}: ${c.body.slice(0, 400)}`;
+  const what = v && v.category === 'agenda' ? 'meeting agenda' : 'meeting minutes';
+  const message = `Reported comment #${c.id} on ${what} "${v && v.title ? v.title : `#${c.report_id}`}" (report ${c.report_id}) by ${c.author_name}: ${c.body.slice(0, 400)}`;
   await pool.query("INSERT INTO member_requests (member_id, type, purpose, message) VALUES (?, 'concern', 'content', ?)", [actor.memberId, message]);
   return { success: true };
 }
@@ -973,6 +1195,8 @@ async function sweep(pool, tenant) {
 
 module.exports = {
   MAX_PAGES,
+  MAX_PAGES_BY_CATEGORY,
+  readCategory,
   browse,
   getReport,
   draftView,
@@ -996,6 +1220,8 @@ module.exports = {
   addComment,
   replyToComment,
   setAddressed,
+  setNoted,
+  reopenComment,
   setHidden,
   deleteOwnComment,
   reportComment,

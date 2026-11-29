@@ -3,6 +3,7 @@ const multer = require('multer');
 const rateLimit = require('express-rate-limit');
 const { getPool } = require('../db');
 const minutes = require('../lib/minutes');
+const agendas = require('../lib/agendas');
 
 // Meeting Records routes shared by the member app (/me/meeting-records) and
 // the office web (/meeting-records). Each mount supplies resolveActor — who is
@@ -42,17 +43,38 @@ function buildRoutes(resolveActor, { kind }) {
 
   // What this person may do, so a screen shows only the actions that work
   // (the server still checks every one)
-  const can = (actor) => ({ publish: actor.canPublish, moderate: actor.canModerate, withdraw: actor.canWithdraw });
+  const can = (actor) => ({
+    publish: actor.canPublish,
+    moderate: actor.canModerate,
+    withdraw: actor.canWithdraw,
+    discussion: actor.canPublish || actor.canWithdraw,
+    link: actor.canPublish || actor.canModerate
+  });
 
   // Reading
   router.get('/', h(async (req, pool, _t, actor) => ({
-    ...(await minutes.browse(pool, actor, { year: req.query.year, month: req.query.month, status: req.query.status, page: req.query.page })),
+    ...(await minutes.browse(pool, actor, {
+      category: req.query.category,
+      when: req.query.when,
+      year: req.query.year,
+      month: req.query.month,
+      status: req.query.status,
+      page: req.query.page
+    })),
     can: can(actor)
   })));
   router.get('/secretary', h((_req, pool, _t, actor) => minutes.secretaryHub(pool, actor)));
+  // The next published meeting (Agendas hero, Home card); only agendas have one
+  router.get('/next', h((req, pool) => {
+    minutes.readCategory(req.query.category || 'agenda');
+    return agendas.nextMeeting(pool);
+  }));
   router.get(`/:id${ID}`, h(async (req, pool, t, actor) => ({ ...(await minutes.getReport(pool, t, actor, req.params.id)), can: can(actor) })));
   router.get(`/:id${ID}/versions/:no${ID}`, h(async (req, pool, t, actor) => ({ ...(await minutes.getReport(pool, t, actor, req.params.id, req.params.no)), can: can(actor) })));
   router.get(`/:id${ID}/comments`, h((req, pool, _t, actor) => minutes.listComments(pool, actor, req.params.id)));
+  router.get(`/:id${ID}/link-candidates`, h((req, pool, _t, actor) => agendas.linkCandidates(pool, actor, req.params.id)));
+  router.put(`/:id${ID}/links`, h((req, pool, _t, actor) => agendas.setLinks(pool, actor, req.params.id, req.body || {})));
+  router.post(`/:id${ID}/discussion`, h((req, pool, _t, actor) => agendas.setDiscussion(pool, actor, req.params.id, (req.body || {}).open === true)));
 
   // Drafts
   router.post('/', h((req, pool, t, actor) => minutes.createReport(pool, t, actor, req.body || {})));
@@ -92,6 +114,8 @@ function buildRoutes(resolveActor, { kind }) {
   // Comments
   router.post(`/comments/:cid${ID}/reply`, h((req, pool, _t, actor) => minutes.replyToComment(pool, actor, req.params.cid, req.body || {})));
   router.post(`/comments/:cid${ID}/addressed`, h((req, pool, t, actor) => minutes.setAddressed(pool, t, actor, req.params.cid, req.body || {})));
+  router.post(`/comments/:cid${ID}/noted`, h((req, pool, t, actor) => minutes.setNoted(pool, t, actor, req.params.cid)));
+  router.post(`/comments/:cid${ID}/reopen`, h((req, pool, t, actor) => minutes.reopenComment(pool, t, actor, req.params.cid)));
   router.post(`/comments/:cid${ID}/hide`, h((req, pool, _t, actor) => minutes.setHidden(pool, actor, req.params.cid, true, (req.body || {}).reason)));
   router.post(`/comments/:cid${ID}/unhide`, h((req, pool, _t, actor) => minutes.setHidden(pool, actor, req.params.cid, false)));
 

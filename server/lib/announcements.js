@@ -2,7 +2,8 @@
 // notices must drop out of the app by themselves).
 //
 //   death    7 days after the funeral; 14 days after posting if no funeral date
-//   meeting  until the day after the meeting
+//   meeting  until the day after the meeting (also a meeting agenda and its
+//            reminder: event_date is the meeting date)
 //   general  21 days (3 weeks) after posting
 //
 // Staff can pick their own "show until" date on any notice (show_until); NULL
@@ -22,6 +23,8 @@ const VISIBLE_UNTIL_SQL = `COALESCE(a.show_until, CASE a.type
     WHEN 'death' THEN COALESCE(DATE_ADD(a.funeral_date, INTERVAL ${RETENTION.deathAfterFuneralDays} DAY),
                                DATE_ADD(DATE(a.created_at), INTERVAL ${RETENTION.deathWithoutDateDays} DAY))
     WHEN 'meeting' THEN DATE_ADD(COALESCE(a.event_date, DATE(a.created_at)), INTERVAL ${RETENTION.meetingAfterDays} DAY)
+    WHEN 'agenda' THEN DATE_ADD(COALESCE(a.event_date, DATE(a.created_at)), INTERVAL ${RETENTION.meetingAfterDays} DAY)
+    WHEN 'agenda_rem' THEN DATE_ADD(COALESCE(a.event_date, DATE(a.created_at)), INTERVAL ${RETENTION.meetingAfterDays} DAY)
     ELSE DATE_ADD(DATE(a.created_at), INTERVAL ${RETENTION.generalDays} DAY)
   END)`;
 
