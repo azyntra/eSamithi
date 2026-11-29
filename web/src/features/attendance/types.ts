@@ -38,6 +38,13 @@ export interface EventDetail {
   event: SocietyEvent
   present: AttendanceRow[]
   absent: AttendanceRow[]
+  /** The agenda and minutes of this meeting, or same-date agendas to link
+   *  (docs/MEETING-AGENDAS-REQUIREMENTS.md §3.3) */
+  meeting_links?: {
+    agenda: { id: number; title: string | null } | null
+    minutes: { id: number; title: string | null } | null
+    suggest: Array<{ id: number; title: string }>
+  } | null
 }
 
 export interface CreateEventPayload {

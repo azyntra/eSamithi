@@ -5,9 +5,17 @@ export interface Can {
   publish: boolean
   moderate: boolean
   withdraw: boolean
+  /** Close / reopen an agenda's suggestions (Secretary, administrators) */
+  discussion?: boolean
+  /** Link an agenda, its minutes and its attendance register */
+  link?: boolean
 }
 
 export type RecordStatus = 'published' | 'drafts' | 'withdrawn'
+/** Meeting Minutes, or Meeting Agendas (docs/MEETING-AGENDAS-REQUIREMENTS.md) */
+export type Category = 'minutes' | 'agenda'
+export type When = 'upcoming' | 'past'
+export type Timing = 'upcoming' | 'today' | 'past'
 
 export interface RecordRow {
   id: number
@@ -24,9 +32,19 @@ export interface RecordRow {
   withdrawn_at: string | null
   comment_count: number
   open_comment_count: number
+  // Agendas only
+  meeting_time?: string | null
+  venue?: string | null
+  timing?: Timing
+  updated?: boolean
+  discussion_open?: boolean
+  has_minutes?: boolean
+  has_event?: boolean
 }
 
 export interface BrowseResult {
+  category?: Category
+  today?: string
   years: number[]
   items: RecordRow[]
   has_more: boolean
@@ -56,6 +74,8 @@ export interface VersionSummary {
 export interface VersionView extends VersionSummary {
   title: string
   meeting_date: string
+  meeting_time?: string | null
+  venue?: string | null
   page_count: number
   pages: PageImage[]
   pdf_url: string | null
@@ -66,11 +86,66 @@ export interface VersionView extends VersionSummary {
   audio_mime: string | null
 }
 
+export interface Discussion {
+  open: boolean
+  closes_at: string | null
+  closed_reason: 'closed' | 'meeting_passed' | null
+  reopened: boolean
+}
+
+export interface LinkedRecord {
+  id: number
+  title: string | null
+  published: boolean
+}
+
+export interface MeetingLinks {
+  /** On an agenda: its minutes (null when none) and attendance event */
+  minutes?: LinkedRecord | null
+  event?: { id: number; title: string; event_date: string; present: number } | null
+  /** On minutes: the agenda of the meeting */
+  agenda?: LinkedRecord | null
+}
+
+export interface AgendaInfo {
+  meeting_time: string | null
+  venue: string | null
+  first_published_at: string | null
+  last_updated_at: string | null
+  change_note: string | null
+  timing: Timing
+  discussion: Discussion
+}
+
 export interface ReportResult {
-  report: { id: number; category: 'minutes'; latest_version_no: number | null; has_draft: boolean }
+  report: { id: number; category: Category; latest_version_no: number | null; has_draft: boolean }
   version: VersionView
   versions: VersionSummary[]
+  links?: MeetingLinks
+  agenda?: AgendaInfo
   can: Can
+}
+
+export interface LinkCandidate {
+  id: number
+  title: string
+  type?: string
+  date: string
+  same_date: boolean
+  linked_to: number | null
+}
+
+export interface NextMeeting {
+  id: number
+  title: string
+  meeting_date: string
+  meeting_time: string | null
+  venue: string | null
+  version_no: number
+  updated: boolean
+  comment_count: number
+  timing: Timing
+  days_until: number
 }
 
 export interface DraftPage extends PageImage {
@@ -80,6 +155,9 @@ export interface DraftPage extends PageImage {
 
 export interface DraftView extends Omit<VersionView, 'pages'> {
   report_id: number
+  category?: Category
+  warnings?: string[]
+  links?: MeetingLinks
   is_revision: boolean
   next_version_no: number
   updated_at: string
@@ -98,7 +176,7 @@ export interface MinutesComment {
   is_mine: boolean
   body: string | null
   version_no: number
-  status: 'open' | 'addressed'
+  status: 'open' | 'addressed' | 'noted'
   addressed_in_version_no: number | null
   addressed_by_name: string | null
   created_at: string
@@ -136,4 +214,15 @@ export function formatBytes(bytes: number | null | undefined): string {
 export function threads(items: MinutesComment[]): Array<MinutesComment & { replies: MinutesComment[] }> {
   const tops = items.filter((c) => c.parent_id === null)
   return tops.map((c) => ({ ...c, replies: items.filter((r) => r.parent_id === c.id) }))
+}
+
+// "09:30" → "9:30 AM" (English) / Sinhala clock words, for an agenda's time
+export function formatMeetingTime(hhmm: string | null | undefined, lang: string): string {
+  if (!hhmm || !/^\d{2}:\d{2}/.test(hhmm)) return ''
+  const [h, m] = hhmm.split(':').map(Number)
+  try {
+    return new Intl.DateTimeFormat(lang === 'si' ? 'si-LK' : 'en-LK', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, h, m)))
+  } catch {
+    return hhmm.slice(0, 5)
+  }
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle2, EyeOff, MessageSquare, RotateCcw } from 'lucide-react'
+import { CheckCircle2, EyeOff, Lock, MessageSquare, NotebookPen, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,14 +12,18 @@ import { formatDateTime } from '@/lib/format/dates'
 import { useT } from '@/lib/i18n'
 import { meetingRecordsApi } from '../api'
 import { useCommentAction, useMinutesComments } from '../queries'
-import { threads, type Can, type MinutesComment, type VersionSummary } from '../types'
+import { threads, type Can, type Category, type MinutesComment, type VersionSummary } from '../types'
 
-type Filter = 'all' | 'open' | 'addressed' | 'hidden'
+type Filter = 'all' | 'open' | 'addressed' | 'noted' | 'hidden'
 
 // Members' correction comments (§8.3.3): one thread across every version.
 // Publishers reply and mark a correction addressed in a version; staff hide
 // a comment that should not be there.
-export function CommentsPanel({ reportId, can, versions }: { reportId: number; can: Can; versions: VersionSummary[] }) {
+// On an agenda the same thread holds members' suggestions (AGENDAS §8.3.2):
+// a suggestion is marked Added to agenda or Noted (Secretary and office),
+// and the thread closes for new posts after the meeting day.
+export function CommentsPanel({ reportId, can, versions, category = 'minutes' }: { reportId: number; can: Can; versions: VersionSummary[]; category?: Category }) {
+  const isAgenda = category === 'agenda'
   const { t, lang } = useT()
   const comments = useMinutesComments(reportId)
   const action = useCommentAction()
@@ -62,16 +66,22 @@ export function CommentsPanel({ reportId, can, versions }: { reportId: number; c
     <section aria-labelledby="mm-comments" className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="mm-comments" className="flex items-center gap-2 text-base font-semibold">
-          <MessageSquare className="size-4 text-primary" /> {t('mm.comments')}
+          <MessageSquare className="size-4 text-primary" /> {isAgenda ? t('ag.suggestions') : t('mm.comments')}
         </h2>
         <NativeSelect aria-label={t('mm.filterComments')} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} className="w-auto">
           <option value="all">{t('mm.filterAll', { n: count('all') })}</option>
           <option value="open">{t('mm.filterOpen', { n: count('open') })}</option>
-          <option value="addressed">{t('mm.filterAddressed', { n: count('addressed') })}</option>
+          <option value="addressed">{isAgenda ? t('ag.filterAdded', { n: count('addressed') }) : t('mm.filterAddressed', { n: count('addressed') })}</option>
+          {isAgenda && <option value="noted">{t('ag.filterNoted', { n: count('noted') })}</option>}
           {can.moderate && <option value="hidden">{t('mm.filterHidden', { n: count('hidden') })}</option>}
         </NativeSelect>
       </div>
 
+      {isAgenda && comments.data?.discussion && !comments.data.discussion.open && (
+        <p role="status" className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+          <Lock className="size-4" aria-hidden="true" /> {t('ag.suggestionsClosed')}
+        </p>
+      )}
       {comments.isPending ? (
         <Skeleton className="h-24 w-full" />
       ) : shown.length === 0 ? (
@@ -87,7 +97,11 @@ export function CommentsPanel({ reportId, can, versions }: { reportId: number; c
                 <div className="flex flex-wrap items-center gap-2">
                   {c.status === 'addressed' ? (
                     <Badge variant="success" className="gap-1">
-                      <CheckCircle2 /> {t('mm.fixedIn', { n: c.addressed_in_version_no ?? '—' })}
+                      <CheckCircle2 /> {isAgenda ? t('ag.added') : t('mm.fixedIn', { n: c.addressed_in_version_no ?? '—' })}
+                    </Badge>
+                  ) : c.status === 'noted' ? (
+                    <Badge variant="neutral" className="gap-1">
+                      <NotebookPen /> {t('ag.noted')}
                     </Badge>
                   ) : (
                     <Badge variant="warning">{t('mm.open')}</Badge>
@@ -106,12 +120,27 @@ export function CommentsPanel({ reportId, can, versions }: { reportId: number; c
               )}
               {!c.deleted && (can.publish || can.moderate) && (
                 <div className="flex flex-wrap items-center gap-2">
-                  {can.publish && (
+                  {can.publish && !(isAgenda && comments.data?.discussion && !comments.data.discussion.open) && (
                     <Button size="sm" variant="secondary" onClick={() => { setReplying(replying === c.id ? null : c.id); setReply('') }}>
                       {t('mm.reply')}
                     </Button>
                   )}
-                  {can.publish && c.status === 'open' && published.filter((n) => n >= c.version_no).length > 0 && (
+                  {isAgenda && c.status === 'open' && (
+                    <>
+                      <Button size="sm" variant="secondary" onClick={() => void run(() => meetingRecordsApi.addressed(c.id), t('ag.markedAdded'))}>
+                        <CheckCircle2 /> {t('ag.markAdded')}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => void run(() => meetingRecordsApi.noted(c.id), t('ag.markedNoted'))}>
+                        <NotebookPen /> {t('ag.markNoted')}
+                      </Button>
+                    </>
+                  )}
+                  {isAgenda && c.status !== 'open' && (
+                    <Button size="sm" variant="ghost" onClick={() => void run(() => meetingRecordsApi.reopen(c.id), t('mm.reopened'))}>
+                      <RotateCcw /> {t('ag.undoStatus')}
+                    </Button>
+                  )}
+                  {!isAgenda && can.publish && c.status === 'open' && published.filter((n) => n >= c.version_no).length > 0 && (
                     <NativeSelect
                       aria-label={t('mm.markAddressedIn')}
                       value=""
@@ -127,7 +156,7 @@ export function CommentsPanel({ reportId, can, versions }: { reportId: number; c
                       ))}
                     </NativeSelect>
                   )}
-                  {can.publish && c.status === 'addressed' && (
+                  {!isAgenda && can.publish && c.status === 'addressed' && (
                     <Button size="sm" variant="ghost" onClick={() => void run(() => meetingRecordsApi.reopen(c.id), t('mm.reopened'))}>
                       <RotateCcw /> {t('mm.reopen')}
                     </Button>

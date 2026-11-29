@@ -1,11 +1,13 @@
 import { api } from '@/lib/api/client'
 import { ApiError } from '@/lib/api/errors'
 import { apiFetch } from '@/lib/api/session'
-import type { BrowseResult, DraftView, MinutesComment, PublishResult, RecordStatus, ReportResult } from './types'
+import type { BrowseResult, Category, Discussion, DraftView, LinkCandidate, MinutesComment, NextMeeting, PublishResult, RecordStatus, ReportResult, When } from './types'
 
 const base = '/meeting-records'
 
 export interface BrowseFilters {
+  category?: Category
+  when?: When
   year?: number
   month?: number
   status?: RecordStatus
@@ -22,14 +24,17 @@ async function parse<T>(res: Response): Promise<T> {
 }
 
 export const meetingRecordsApi = {
-  browse: (f: BrowseFilters) => api.get<BrowseResult>(base, { year: f.year, month: f.month, status: f.status }),
+  browse: (f: BrowseFilters) =>
+    api.get<BrowseResult>(base, { category: f.category === 'agenda' ? 'agenda' : undefined, when: f.when, year: f.year, month: f.month, status: f.status }),
+  next: () => api.get<{ next: NextMeeting | null }>(`${base}/next`, { category: 'agenda' }),
   report: (id: number, versionNo?: number) => api.get<ReportResult>(versionNo ? `${base}/${id}/versions/${versionNo}` : `${base}/${id}`),
-  comments: (id: number) => api.get<{ items: MinutesComment[] }>(`${base}/${id}/comments`),
+  comments: (id: number) => api.get<{ items: MinutesComment[]; category?: Category; discussion?: Discussion | null }>(`${base}/${id}/comments`),
 
-  create: (p: { client_ref: string; title: string; meeting_date: string }) => api.post<DraftView>(base, p),
+  create: (p: { client_ref: string; title: string; meeting_date: string; category?: Category; meeting_time?: string | null; venue?: string | null }) => api.post<DraftView>(base, p),
   startRevision: (id: number) => api.post<DraftView>(`${base}/${id}/revision`),
   draft: (id: number) => api.get<DraftView>(`${base}/${id}/draft`),
-  updateDraft: (id: number, p: { title?: string; meeting_date?: string; change_summary?: string | null }) => api.patch<DraftView>(`${base}/${id}/draft`, p),
+  updateDraft: (id: number, p: { title?: string; meeting_date?: string; change_summary?: string | null; meeting_time?: string | null; venue?: string | null }) =>
+    api.patch<DraftView>(`${base}/${id}/draft`, p),
   discardDraft: (id: number) => api.delete<{ success: boolean }>(`${base}/${id}/draft`),
 
   // One page per request, so a failure never costs the pages already sent
@@ -59,13 +64,19 @@ export const meetingRecordsApi = {
   publish: (id: number, p: { publish_ref: string; change_summary?: string; notify?: boolean }) => api.post<PublishResult>(`${base}/${id}/draft/publish`, p),
 
   reply: (commentId: number, body: string) => api.post<{ id: number }>(`${base}/comments/${commentId}/reply`, { body }),
-  addressed: (commentId: number, versionNo: number) => api.post<{ success: boolean }>(`${base}/comments/${commentId}/addressed`, { version_no: versionNo }),
-  reopen: (commentId: number) => api.post<{ success: boolean }>(`${base}/comments/${commentId}/addressed`, { status: 'open' }),
+  addressed: (commentId: number, versionNo?: number) => api.post<{ success: boolean }>(`${base}/comments/${commentId}/addressed`, versionNo ? { version_no: versionNo } : {}),
+  noted: (commentId: number) => api.post<{ success: boolean }>(`${base}/comments/${commentId}/noted`),
+  reopen: (commentId: number) => api.post<{ success: boolean }>(`${base}/comments/${commentId}/reopen`),
   hide: (commentId: number, reason: string) => api.post<{ success: boolean }>(`${base}/comments/${commentId}/hide`, { reason }),
   unhide: (commentId: number) => api.post<{ success: boolean }>(`${base}/comments/${commentId}/unhide`),
 
   withdraw: (id: number, versionNo: number, reason: string) => api.post<{ success: boolean }>(`${base}/${id}/versions/${versionNo}/withdraw`, { reason }),
-  restore: (id: number, versionNo: number) => api.post<{ success: boolean }>(`${base}/${id}/versions/${versionNo}/restore`)
+  restore: (id: number, versionNo: number) => api.post<{ success: boolean }>(`${base}/${id}/versions/${versionNo}/restore`),
+
+  // Agendas: suggestions period, and the meeting's links (§3, §7.5)
+  discussion: (id: number, open: boolean) => api.post<{ success: boolean }>(`${base}/${id}/discussion`, { open }),
+  linkCandidates: (id: number) => api.get<{ items: LinkCandidate[] }>(`${base}/${id}/link-candidates`),
+  setLinks: (id: number, p: { event_id?: number | null; agenda_report_id?: number | null }) => api.put<{ success: boolean }>(`${base}/${id}/links`, p)
 }
 
 const CHUNK = 5 * 1024 * 1024

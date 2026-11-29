@@ -15,15 +15,30 @@ import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { meetingRecordsApi } from '../api'
 import { useInvalidateRecords, useMeetingRecord } from '../queries'
-import { formatBytes, formatDuration } from '../types'
+import { formatBytes, formatDuration, formatMeetingTime, type Category } from '../types'
 import { CommentsPanel } from './CommentsPanel'
+import { MeetingLinksCard } from './MeetingLinksCard'
 import { PageViewer } from './PageViewer'
 
 // The desktop shell keeps every window inside the app and refuses new ones,
 // so there a PDF is downloaded rather than opened in a tab
 const inShell = typeof navigator !== 'undefined' && /eSamithiShell/i.test(navigator.userAgent)
 
-export function ReportDetail({ id, versionNo, onBack, onVersion, onEditDraft }: { id: number; versionNo?: number; onBack: () => void; onVersion: (n: number | undefined) => void; onEditDraft: (id: number) => void }) {
+export function ReportDetail({
+  id,
+  versionNo,
+  onBack,
+  onVersion,
+  onEditDraft,
+  onOpenRecord
+}: {
+  id: number
+  versionNo?: number
+  onBack: () => void
+  onVersion: (n: number | undefined) => void
+  onEditDraft: (id: number) => void
+  onOpenRecord: (id: number, category: Category) => void
+}) {
   const { t, lang } = useT()
   const record = useMeetingRecord(id, versionNo)
   const invalidate = useInvalidateRecords()
@@ -59,7 +74,8 @@ export function ReportDetail({ id, versionNo, onBack, onVersion, onEditDraft }: 
     )
   }
 
-  const { version: v, versions, report, can } = record.data
+  const { version: v, versions, report, can, links, agenda: agendaInfo } = record.data
+  const isAgenda = report.category === 'agenda'
   const label = t('mm.versionN', { n: v.version_no ?? '—' })
   const isLatest = v.version_no === report.latest_version_no
 
@@ -113,9 +129,22 @@ export function ReportDetail({ id, versionNo, onBack, onVersion, onEditDraft }: 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{v.title}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('mm.meetingOn', { date: formatDate(v.meeting_date, lang) })} · {label} · {t('mm.publishedOn', { date: formatDateTime(v.published_at, lang) })}
-            </p>
+            {isAgenda ? (
+              <>
+                <p className="mt-1 text-sm font-medium">
+                  {[formatDate(v.meeting_date, lang), formatMeetingTime(v.meeting_time, lang), v.venue].filter(Boolean).join(' · ')}
+                  {agendaInfo && <Badge variant={agendaInfo.timing === 'past' ? 'neutral' : agendaInfo.timing === 'today' ? 'brand' : 'info'} className="ml-2">{t(`ag.timing.${agendaInfo.timing}`)}</Badge>}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {label} · {t('mm.publishedOn', { date: formatDateTime(agendaInfo?.first_published_at ?? v.published_at, lang) })}
+                  {agendaInfo?.last_updated_at && <> · {t('ag.updatedOn', { date: formatDateTime(agendaInfo.last_updated_at, lang) })}</>}
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t('mm.meetingOn', { date: formatDate(v.meeting_date, lang) })} · {label} · {t('mm.publishedOn', { date: formatDateTime(v.published_at, lang) })}
+              </p>
+            )}
             <p className="text-sm text-muted-foreground">
               {v.author_position === 'office' ? t('mm.byOffice', { name: v.author_name ?? '—' }) : t('mm.bySecretary', { name: v.author_name ?? '—' })}
             </p>
@@ -137,7 +166,7 @@ export function ReportDetail({ id, versionNo, onBack, onVersion, onEditDraft }: 
             )}
             {can.publish && isLatest && v.state === 'published' && (
               <Button onClick={() => void startRevision()} loading={busy}>
-                <FilePenLine /> {report.has_draft ? t('mm.continueRevision') : t('mm.startRevision')}
+                <FilePenLine /> {report.has_draft ? t('mm.continueRevision') : isAgenda ? t('ag.prepareUpdate') : t('mm.startRevision')}
               </Button>
             )}
           </div>
@@ -169,6 +198,14 @@ export function ReportDetail({ id, versionNo, onBack, onVersion, onEditDraft }: 
         </Card>
 
         <div className="grid min-w-0 flex-[1_1_340px] gap-4">
+          <MeetingLinksCard reportId={id} category={report.category} links={links} agenda={agendaInfo} can={can} onOpenRecord={onOpenRecord} />
+          {isAgenda ? (
+            v.change_summary && (
+              <p className="rounded-md bg-muted/60 px-3 py-2 text-sm">
+                <span className="font-medium">{t('mm.whatChanged')}:</span> {v.change_summary}
+              </p>
+            )
+          ) : (
           <Card>
             <CardContent className="grid gap-3">
               <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -189,6 +226,7 @@ export function ReportDetail({ id, versionNo, onBack, onVersion, onEditDraft }: 
               )}
             </CardContent>
           </Card>
+          )}
 
           <Card>
             <CardContent className="grid gap-2">
@@ -227,7 +265,7 @@ export function ReportDetail({ id, versionNo, onBack, onVersion, onEditDraft }: 
 
           <Card>
             <CardContent>
-              <CommentsPanel reportId={id} can={can} versions={versions} />
+              <CommentsPanel reportId={id} can={can} versions={versions} category={report.category} />
             </CardContent>
           </Card>
         </div>

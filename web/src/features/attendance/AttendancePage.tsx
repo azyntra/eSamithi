@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CalendarCheck, Download, ScanLine, Smartphone, Users } from 'lucide-react'
+import { AlertTriangle, BookOpenText, CalendarCheck, Download, NotebookText, ScanLine, Smartphone, Users } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
@@ -10,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { api } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
 import { downloadCsv, toCsv } from '@/lib/format/csv'
 import { formatDate, formatTime } from '@/lib/format/dates'
@@ -21,7 +24,7 @@ import { MobileStaffPanel } from './components/MobileStaffPanel'
 import { RosterTable } from './components/RosterTable'
 import { ScanPanel } from './components/ScanPanel'
 import { useDeleteEvent, useEventDetail, useEvents, useMarkMember, useSetMode, useUnmarkMember } from './queries'
-import { turnoutPct, type AttendanceMode, type AttendanceRow, type SocietyEvent } from './types'
+import { turnoutPct, type AttendanceMode, type AttendanceRow, type EventDetail, type SocietyEvent } from './types'
 
 interface Props {
   eventId: number | null
@@ -173,6 +176,7 @@ export function AttendancePage({ eventId, view, search, create = false, onNaviga
                         <Smartphone className="size-3" /> {t('att.createdInApp', { name: detail.data.event.created_by_name })}
                       </p>
                     )}
+                    <MeetingLinkChips eventId={detail.data.event.id} links={detail.data.meeting_links} />
                   </div>
                   {turnout !== null && (
                     <Badge variant={turnout >= 60 ? 'success' : turnout >= 30 ? 'warning' : 'danger'} className="tnum">
@@ -251,5 +255,55 @@ export function AttendancePage({ eventId, view, search, create = false, onNaviga
         onConfirm={confirmDelete}
       />
     </>
+  )
+}
+
+// The agenda and minutes of this meeting (docs/MEETING-AGENDAS-REQUIREMENTS.md
+// §3.3, §8.3.4). An unlinked agenda on the same date is offered in one tap;
+// nothing is linked silently.
+function MeetingLinkChips({ eventId, links }: { eventId: number; links: EventDetail['meeting_links'] }) {
+  const { t } = useT()
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  if (!links) return null
+  if (links.agenda) {
+    return (
+      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+        <Link to="/meeting-records" search={{ category: 'agenda', report: links.agenda.id }} className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 font-medium text-accent-foreground hover:underline">
+          <NotebookText className="size-3" aria-hidden="true" /> {t('ag.chipAgenda')}
+        </Link>
+        {links.minutes && (
+          <Link to="/meeting-records" search={{ report: links.minutes.id }} className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 font-medium text-accent-foreground hover:underline">
+            <BookOpenText className="size-3" aria-hidden="true" /> {t('ag.chipMinutes')}
+          </Link>
+        )}
+      </p>
+    )
+  }
+  const s = links.suggest[0]
+  if (!s) return null
+  return (
+    <div role="status" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-info-soft px-3 py-2 text-xs text-info">
+      <span>{t('ag.linkSuggest', { title: s.title })}</span>
+      <Button
+        size="sm"
+        variant="secondary"
+        loading={busy}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            await api.put(`/meeting-records/${s.id}/links`, { event_id: eventId })
+            toast.success(t('ag.linked'))
+            await qc.invalidateQueries()
+          } catch (err) {
+            toast.error(errorMessage(err))
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {t('ag.linkNow')}
+      </Button>
+    </div>
   )
 }

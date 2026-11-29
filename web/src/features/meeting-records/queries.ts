@@ -20,6 +20,20 @@ export function useMeetingRecord(id: number | null, versionNo?: number) {
   })
 }
 
+// The next published meeting (Agendas tab hero)
+export function useNextMeeting(enabled = true) {
+  return useQuery({ queryKey: [...qk.meetingRecordsRoot, 'next'], queryFn: () => meetingRecordsApi.next(), enabled, staleTime: 60_000 })
+}
+
+export function useLinkCandidates(id: number | null) {
+  return useQuery({
+    queryKey: [...qk.meetingRecordsRoot, 'link-candidates', id ?? 0],
+    queryFn: () => meetingRecordsApi.linkCandidates(id as number),
+    enabled: id !== null,
+    staleTime: 30_000
+  })
+}
+
 export function useMinutesComments(id: number | null) {
   return useQuery({ queryKey: qk.meetingComments(id ?? 0), queryFn: () => meetingRecordsApi.comments(id as number), enabled: id !== null, staleTime: 15_000 })
 }

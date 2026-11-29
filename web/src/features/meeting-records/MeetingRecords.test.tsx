@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type * as Router from '@tanstack/react-router'
 import userEvent from '@testing-library/user-event'
 import { screen, waitFor, within } from '@testing-library/react'
 import { renderWithApp } from '@/test/render'
@@ -8,6 +9,12 @@ import { ReportDetail } from './components/ReportDetail'
 import { formatDuration, threads, type MinutesComment } from './types'
 
 // Meeting Records in the office web (docs/MEETING-MINUTES-REQUIREMENTS.md §8.3)
+
+// The links card points at the attendance register; no router in these tests
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof Router>()),
+  Link: ({ children, to, className }: { children: React.ReactNode; to: string; className?: string }) => <a href={to} className={className}>{children}</a>
+}))
 
 const CAN_ALL = { publish: true, moderate: true, withdraw: true }
 
@@ -46,11 +53,52 @@ const COMMENTS = {
   ]
 }
 
+// Meeting Agendas (docs/MEETING-AGENDAS-REQUIREMENTS.md §8.3)
+const AGENDA_LIST = {
+  category: 'agenda',
+  today: '2026-11-29',
+  years: [2026],
+  has_more: false,
+  can: { ...CAN_ALL, discussion: true, link: true },
+  items: [
+    { id: 9, title: 'Monthly general meeting', meeting_date: '2026-12-07', meeting_time: '09:30', venue: 'Society hall', version_no: 2, state: 'published', published_at: '2026-12-01T09:00:00Z', updated_at: '2026-12-01T09:00:00Z', page_count: 4, audio_ms: null, has_audio: false, author_name: 'Kamal Perera', withdrawn_at: null, comment_count: 12, open_comment_count: 3, timing: 'upcoming', updated: true, discussion_open: true, has_minutes: false, has_event: true },
+    { id: 8, title: 'Funeral fund special meeting', meeting_date: '2026-11-02', meeting_time: null, venue: null, version_no: 1, state: 'published', published_at: '2026-10-25T09:00:00Z', updated_at: '2026-10-25T09:00:00Z', page_count: 2, audio_ms: null, has_audio: false, author_name: 'Kamal Perera', withdrawn_at: null, comment_count: 6, open_comment_count: 0, timing: 'past', updated: false, discussion_open: false, has_minutes: true, has_event: false }
+  ]
+}
+
+const NEXT = { next: { id: 9, title: 'Monthly general meeting', meeting_date: '2026-12-07', meeting_time: '09:30', venue: 'Society hall', version_no: 2, updated: true, comment_count: 12, timing: 'upcoming', days_until: 8 } }
+
+const AGENDA = {
+  report: { id: 9, category: 'agenda', latest_version_no: 2, has_draft: false },
+  version: { ...REPORT.version, title: 'Monthly general meeting', meeting_date: '2026-12-07', meeting_time: '09:30', venue: 'Society hall', audio_url: null, audio_ms: null, audio_bytes: null, audio_mime: null, change_summary: 'Added item 6' },
+  versions: REPORT.versions,
+  links: { minutes: null, event: { id: 12, title: 'Monthly meeting', event_date: '2026-12-07', present: 0 } },
+  agenda: { meeting_time: '09:30', venue: 'Society hall', first_published_at: '2026-11-28T09:00:00Z', last_updated_at: '2026-12-01T09:00:00Z', change_note: 'Added item 6', timing: 'upcoming', discussion: { open: true, closes_at: '2026-12-07T18:30:00.000Z', closed_reason: null, reopened: false } },
+  can: { ...CAN_ALL, discussion: true, link: true }
+}
+
+const SUGGESTIONS = {
+  category: 'agenda',
+  discussion: AGENDA.agenda.discussion,
+  items: [
+    { id: 41, parent_id: null, author_name: 'Sunil Silva', is_secretary: false, is_office: false, is_mine: false, body: 'Please discuss the road near the temple.', version_no: 1, status: 'open', addressed_in_version_no: null, addressed_by_name: null, created_at: '2026-11-29T13:44:00Z', hidden: false, hidden_reason: null, hidden_by_name: null, deleted: false },
+    { id: 42, parent_id: null, author_name: 'Nimali Fernando', is_secretary: false, is_office: false, is_mine: false, body: 'Raise the funeral grant.', version_no: 1, status: 'noted', addressed_in_version_no: null, addressed_by_name: 'Kamal Perera', created_at: '2026-11-29T10:00:00Z', hidden: false, hidden_reason: null, hidden_by_name: null, deleted: false }
+  ]
+}
+
 const addressed: Array<{ id: string; body: unknown }> = []
+const noted: string[] = []
 
 mockApi(
   http.post(api('/auth/refresh'), () => HttpResponse.json({ error: 'No session' }, { status: 401 })),
-  http.get(api('/meeting-records'), () => HttpResponse.json(LIST)),
+  http.get(api('/meeting-records'), ({ request }) => HttpResponse.json(new URL(request.url).searchParams.get('category') === 'agenda' ? AGENDA_LIST : LIST)),
+  http.get(api('/meeting-records/next'), () => HttpResponse.json(NEXT)),
+  http.get(api('/meeting-records/9'), () => HttpResponse.json(AGENDA)),
+  http.get(api('/meeting-records/9/comments'), () => HttpResponse.json(SUGGESTIONS)),
+  http.post(api('/meeting-records/comments/:cid/noted'), ({ params }) => {
+    noted.push(String(params.cid))
+    return HttpResponse.json({ success: true })
+  }),
   http.get(api('/meeting-records/5'), () => HttpResponse.json(REPORT)),
   http.get(api('/meeting-records/5/comments'), () => HttpResponse.json(COMMENTS)),
   http.post(api('/meeting-records/comments/:cid/addressed'), async ({ params, request }) => {
@@ -89,7 +137,7 @@ describe('a report', () => {
   it('shows pages, recording, versions and the comment thread, and marks a correction fixed', async () => {
     addressed.length = 0
     const user = userEvent.setup()
-    renderWithApp(<ReportDetail id={5} onBack={() => {}} onVersion={() => {}} onEditDraft={() => {}} />)
+    renderWithApp(<ReportDetail id={5} onBack={() => {}} onVersion={() => {}} onEditDraft={() => {}} onOpenRecord={() => {}} />)
 
     expect(await screen.findByRole('heading', { name: 'Monthly general meeting' })).toBeInTheDocument()
     expect(screen.getAllByText('Page 1 of 3').length).toBeGreaterThan(0)
@@ -103,5 +151,43 @@ describe('a report', () => {
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Mark addressed in…' }), '2')
     await waitFor(() => expect(addressed).toEqual([{ id: '31', body: { version_no: 2 } }]))
+  })
+})
+
+describe('Meeting Agendas', () => {
+  it('shows the next meeting, upcoming and past apart, and opens an agenda in its tab', async () => {
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    renderWithApp(<MeetingRecordsPage view={{ category: 'agenda' }} onChange={onChange} />)
+    expect(await screen.findByText('Next meeting · in 8 days')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /New agenda/ })).toBeInTheDocument()
+    const row = (await screen.findByRole('button', { name: 'Monthly general meeting' })).closest('tr') as HTMLElement
+    expect(within(row).getByText('Upcoming')).toBeInTheDocument()
+    expect(within(row).getByText('Society hall')).toBeInTheDocument()
+    expect(within(row).getByText('3 open of 12')).toBeInTheDocument()
+    const past = screen.getByRole('button', { name: 'Funeral fund special meeting' }).closest('tr') as HTMLElement
+    expect(within(past).getByText('Past')).toBeInTheDocument()
+    expect(within(past).getByText('Closed')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Monthly general meeting' }))
+    expect(onChange).toHaveBeenCalledWith({ category: 'agenda', report: 9, v: undefined })
+  })
+
+  it('an agenda shows time, venue, its meeting links and suggestions marked Added or Noted', async () => {
+    noted.length = 0
+    const user = userEvent.setup()
+    renderWithApp(<ReportDetail id={9} onBack={() => {}} onVersion={() => {}} onEditDraft={() => {}} onOpenRecord={() => {}} />)
+    expect(await screen.findByRole('heading', { name: 'Monthly general meeting' })).toBeInTheDocument()
+    expect(screen.getByText(/Society hall/, { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Recording')).not.toBeInTheDocument()
+    expect(screen.getByText('This meeting')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /0 present/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close suggestions now' })).toBeInTheDocument()
+
+    expect(await screen.findByText('Please discuss the road near the temple.')).toBeInTheDocument()
+    expect(screen.getAllByText('Noted').length).toBeGreaterThan(0)
+    const card = screen.getByText('Please discuss the road near the temple.').closest('li') as HTMLElement
+    await user.click(within(card).getByRole('button', { name: 'Noted' }))
+    await waitFor(() => expect(noted).toEqual(['41']))
   })
 })
