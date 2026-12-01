@@ -71,7 +71,7 @@ say "Uploading release $BUILD"
 if [ "${DRY_RUN:-0}" = "1" ]; then
   echo "DRY: tar $DIST | ssh $HOST 'extract into $BASE/releases/$BUILD'"
 else
-  tar -C "$DIST" -cf - . | "${SSH[@]}" "set -e
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$DIST" -cf - . | "${SSH[@]}" "set -e
     $SUDO mkdir -p '$BASE/releases/$BUILD'
     $SUDO tar -C '$BASE/releases/$BUILD' -xf -
     $SUDO chown -R root:root '$BASE/releases/$BUILD'
