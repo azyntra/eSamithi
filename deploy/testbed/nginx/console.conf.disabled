@@ -89,37 +89,38 @@ server {
     }
 
     # Member website for iPhone, testbed (docs/MEMBER-PWA-REQUIREMENTS.md §2.2).
-    # Built with base /m (mobile/scripts/build-member-web.mjs testbed) and
+    # Built with base /iphone (mobile/scripts/build-member-web.mjs testbed;
+    # not /m, which expo-router confuses with /me, /money, /meeting-records) and
     # published by deploy/prod/deploy-member-web.sh TARGET=testbed into
     # /srv/app/member (inside the existing /srv/app mount: no compose change).
     # NO basic auth: a Home Screen app can't answer the prompt, and every
     # screen behind sign-in needs the member's PIN anyway.
-    location /m/_expo/ {
+    location /iphone/_expo/ {
         alias /srv/app/member/pool/_expo/;
         include /etc/nginx/conf.d/member-headers.inc;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
-    location /m/assets/ {
+    location /iphone/assets/ {
         alias /srv/app/member/pool/assets/;
         include /etc/nginx/conf.d/member-headers.inc;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
-    location = /m/sw.js {
+    location = /iphone/sw.js {
         alias /srv/app/member/current/sw.js;
         include /etc/nginx/conf.d/member-headers.inc;
         add_header Cache-Control "no-cache" always;
-        add_header Service-Worker-Allowed "/m/";
+        add_header Service-Worker-Allowed "/iphone/";
     }
-    location = /m/manifest.webmanifest {
+    location = /iphone/manifest.webmanifest {
         alias /srv/app/member/current/manifest.webmanifest;
         default_type application/manifest+json;
         include /etc/nginx/conf.d/member-headers.inc;
         add_header Cache-Control "no-cache" always;
     }
-    location = /m { return 301 /m/; }
-    location /m/ {
+    location = /iphone { return 301 /iphone/; }
+    location /iphone/ {
         alias /srv/app/member/current/;
-        try_files $uri $uri/ /m/index.html;
+        try_files $uri $uri/ /iphone/index.html;
         include /etc/nginx/conf.d/member-headers.inc;
         add_header Cache-Control "no-cache" always;
     }

@@ -7,6 +7,8 @@
 //   private and always come from the network.
 // * Prompt-mode updates: a new version waits until the member taps Reload
 //   (the page posts SKIP_WAITING), so it never changes under someone mid-task.
+// * Notifications (§5): shows each push, and a tap opens the app at the
+//   right screen through the same routing the Android app uses.
 const VERSION = '__VERSION__'
 const BASE = '__BASE__'
 const PRECACHE = __PRECACHE__
@@ -55,5 +57,37 @@ self.addEventListener('fetch', (event) => {
       caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {})
     }
     return res
+  })())
+})
+
+// ── Notifications (WEB-PUSH-3/7) ──────────────────────────────────────────────
+// The server sends { title, body, data } — the same as the Android app gets.
+// iOS requires every push to show a notification, so one is always shown.
+self.addEventListener('push', (event) => {
+  let msg = {}
+  try { msg = event.data ? event.data.json() : {} } catch { msg = { body: event.data ? event.data.text() : '' } }
+  const data = msg.data || {}
+  event.waitUntil(self.registration.showNotification(msg.title || 'eSamithi', {
+    body: msg.body || '',
+    data,
+    icon: `${BASE}/icons/icon-192.png`,
+    badge: `${BASE}/icons/icon-192.png`,
+    // A newer message about the same thing replaces the older one
+    tag: data.type && (data.id || data.report_id) ? `${data.sam || ''}:${data.type}:${data.id || data.report_id}` : undefined
+  }))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const data = event.notification.data || {}
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    const win = wins.find((w) => new URL(w.url).pathname.startsWith(`${BASE}/`)) || wins[0]
+    if (win) {
+      await win.focus()
+      win.postMessage({ type: 'esamithi-push-open', data })
+      return
+    }
+    await self.clients.openWindow(`${BASE}/?push=${encodeURIComponent(JSON.stringify(data))}`)
   })())
 })

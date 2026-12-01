@@ -33,6 +33,7 @@ import {
 import { MembershipCard } from '../../ui/MembershipCard'
 import { NoticeCard } from '../../ui/NoticeCard'
 import { NextMeetingCard } from '../../ui/agendas'
+import { NotificationsCard } from '../../lib/webPushUi'
 import { useNextMeeting } from '../../api/minutes'
 
 // Home (redesign §6.2): one glance answers "am I OK?". The gradient hero holds
@@ -232,6 +233,7 @@ export default function Home(): React.ReactElement {
 
       <View style={{ paddingHorizontal: spacing.lg }}>
         {showStale ? <View style={{ marginTop: spacing.md }}><StaleBanner /></View> : null}
+        <NotificationsCard />
 
         {/* 2 — what members ask the office about */}
         <View style={{ flexDirection: 'row', gap: spacing.xs, marginTop: spacing.lg }}>

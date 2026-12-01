@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish the member website for iPhone (docs/MEMBER-PWA-REQUIREMENTS.md §2.2).
 #
-#   TARGET=testbed bash deploy/prod/deploy-member-web.sh   # console.esamithi.com/m/
+#   TARGET=testbed bash deploy/prod/deploy-member-web.sh   # console.esamithi.com/iphone/
 #   TARGET=prod    bash deploy/prod/deploy-member-web.sh   # https://m.esamithi.com
 #   ENABLE_VHOST=1 …                                       # first time: install the nginx config
 #   ROLLBACK=<build> …                                     # flip back to an earlier release
@@ -26,7 +26,7 @@ case "$TARGET" in
     BASE=/opt/esamithi/app/member            # = /srv/app/member in the nginx container
     CONF_DIR=/opt/esamithi/nginx
     NGINX=esamithi-nginx-1
-    URL=https://console.esamithi.com/m
+    URL=https://console.esamithi.com/iphone
     VHOST_SRC="$REPO_ROOT/deploy/testbed/nginx/console.conf.disabled"
     VHOST_DST=console.conf
     SUDO=""

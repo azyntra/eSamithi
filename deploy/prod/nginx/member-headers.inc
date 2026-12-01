@@ -1,5 +1,5 @@
-# Security headers for the member website (m.esamithi.com, and /m/ on the
-# testbed). docs/MEMBER-PWA-REQUIREMENTS.md §2.2, §9. An .inc file so every
+# Security headers for the member website (m.esamithi.com, and /iphone/ on
+# the testbed). docs/MEMBER-PWA-REQUIREMENTS.md §2.2, §9. An .inc file so every
 # location that sets its own Cache-Control can include it again (add_header in
 # a location replaces the inherited set).
 #   connect-src data: blob:  — a picked photo / the card image is read with fetch() before upload or sharing

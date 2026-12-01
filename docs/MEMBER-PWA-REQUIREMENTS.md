@@ -90,7 +90,7 @@ mobile/src  ──expo export --platform android──►  Play app (Hermes bund
   - Static files: `/_expo/static/*` is immutable with a one-year cache. `index.html`, `sw.js` and `manifest.webmanifest` are `no-cache`.
   - Security headers come from `app-headers.inc`, with a member-site CSP: `default-src 'self'`; `img-src 'self' blob: data:`; `media-src 'self' blob:`; `connect-src 'self'`.
 * **Deploy:** `deploy/prod/deploy-member-web.sh`. It is a copy of `deploy-web.sh`: release folders plus a symlink flip, an asset pool so open tabs keep working, a smoke test and rollback.
-* **Testbed:** `https://console.esamithi.com/m/`. It is built with Expo's `experiments.baseUrl = "/m"`, and its API is the testbed's. The path is **excluded from basic auth**: a Home Screen app can't answer a basic-auth prompt, and members still need their PIN anyway.
+* **Testbed:** `https://console.esamithi.com/iphone/`. It is built with Expo's `experiments.baseUrl = "/iphone"`, and its API is the testbed's. (Not `/m`: expo-router strips the base from the start of every path, so `/meeting-records`, `/me` and `/money` broke. No screen's address may start with the testbed base.) The path is **excluded from basic auth**: a Home Screen app can't answer a basic-auth prompt, and members still need their PIN anyway.
 
 ### 2.3 What needs a web version
 
@@ -228,7 +228,7 @@ Every screen is the Android screen, rendered by `react-native-web`. Required che
 * **WEB-PUSH-2:** endpoints:
   - `POST /me/web-push` `{subscription}` to subscribe (idempotent on `endpoint`);
   - `DELETE /me/web-push` `{endpoint}` to unsubscribe;
-  - `GET /web-push/key` returns the public VAPID key.
+  - `GET /me/web-push/key` returns the public VAPID key (`503 WEB_PUSH_OFF` until the server has VAPID keys).
 * **WEB-PUSH-3:** `lib/push.js` sends every message to **both** Expo tokens and web subscriptions, using the `web-push` package and VAPID keys from `.env`. A `404` or `410` from the push service deletes the subscription, as `DeviceNotRegistered` does for Expo today. The payload is `{title, body, data}` (under 4 KB) with the same `data` as Android (`type`, `id`/`report_id`, `sam`).
 * **WEB-PUSH-4:** every existing sender works with no change at its call site: notices, minutes, agendas, reminders, Puruka expiry and comment replies.
 
@@ -351,11 +351,11 @@ Run on an iOS 16.x phone and an iOS 17/18 phone, both in Safari and in the Home 
 | Phase | Scope | Ships by |
 |---|---|---|
 | **W0** | This document approved; DNS A record for `m.esamithi.com` added by the owner | — |
-| **W1** | Web adapters (§2.3); cookie mode (§3); `m.esamithi.com` and testbed `/m/`; manifest, icons, service worker, install sheet; update prompt; feature checks (§4); attendance message; tests §10.1; privacy page | API deploy, then `deploy-member-web.sh` |
+| **W1** | Web adapters (§2.3); cookie mode (§3); `m.esamithi.com` and testbed `/iphone/`; manifest, icons, service worker, install sheet; update prompt; feature checks (§4); attendance message; tests §10.1; privacy page | API deploy, then `deploy-member-web.sh` |
 | **W2** | Web push end to end (§5) | API deploy (migration 025, VAPID keys) and site deploy |
 | **W3** | Secretary on iPhone (§6): IndexedDB queues, recording with wake lock and recovery, webm accepted | API and site deploy |
 
-Each phase is tested on the testbed (`console.esamithi.com/m/`) with DEM-9361 / TES-5155 before production. None of it needs an Android OTA unless a shared screen changes; any that do go through the usual two-runtime OTA.
+Each phase is tested on the testbed (`console.esamithi.com/iphone/`) with DEM-9361 / TES-5155 before production. None of it needs an Android OTA unless a shared screen changes; any that do go through the usual two-runtime OTA.
 
 ---
 
@@ -394,7 +394,7 @@ Brief → section traceability:
 | OD-W3 | Face ID / Touch ID | Not in v1 (WebAuthn later) |
 | OD-W4 | Attendance marking on iPhone | Not in v1; message to use Android or the office (a JS QR reader could add it later) |
 | OD-W5 | Continuing an interrupted recording | Not possible on the web: keep the part recorded, offer upload or record again |
-| OD-W6 | Testbed address | `console.esamithi.com/m/`, excluded from basic auth |
+| OD-W6 | Testbed address | `console.esamithi.com/iphone/`, excluded from basic auth |
 | OD-W7 | How members learn the link | An office notice plus a QR poster with the society code pre-filled |
 
 ---

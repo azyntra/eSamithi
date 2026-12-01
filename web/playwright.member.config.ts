@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test'
 // WebKit — Safari's engine — at iPhone 13 and iPhone SE sizes against a
 // deployed host. The testbed by default; never production.
 //   E2E_MEMBER_CODE=… E2E_MEMBER_NIC=… E2E_MEMBER_PIN=… npx playwright test -c playwright.member.config.ts
-const baseURL = process.env.E2E_MEMBER_URL || 'https://console.esamithi.com/m/'
+const baseURL = process.env.E2E_MEMBER_URL || 'https://console.esamithi.com/iphone/'
 
 export default defineConfig({
   testDir: './e2e-member',

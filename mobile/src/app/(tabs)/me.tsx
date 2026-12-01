@@ -8,6 +8,7 @@ import * as SecureStore from '../../lib/storage'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { BIOMETRIC_KEY, useAuth } from '../../auth/AuthContext'
 import { SHOW_INSTALL_ITEM } from '../../lib/install'
+import { NotificationsRow } from '../../lib/webPushUi'
 import { useT } from '../../i18n'
 import { useProfile, useSocietyInfo } from '../../api/hooks'
 import { radius, spacing, type as typeScale, usePalette, useThemeMode, type ThemeMode } from '../../theme'
@@ -190,6 +191,7 @@ export default function Me(): React.ReactElement {
           value={mode}
           onChange={setMode}
         />
+        <NotificationsRow />
         {bioAvailable ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.lg, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: p.border }}>
             <Ionicons name="finger-print-outline" size={24} color={p.primary} />

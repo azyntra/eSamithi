@@ -4,7 +4,7 @@ import { useT } from '../../i18n'
 import { usePalette } from '../../theme'
 import { useType } from '../../typography'
 import { useAuth } from '../../auth/AuthContext'
-import { getNotifications, registerPushToken } from '../../lib/push'
+import { getNotifications, onPushOpen, registerPushToken, type PushData } from '../../lib/push'
 import { useAnnouncements } from '../../api/hooks'
 import { useNoticesSeen } from '../../lib/noticesSeen'
 import { TabBar } from '../../ui/TabBar'
@@ -29,12 +29,9 @@ export default function TabsLayout(): React.ReactElement {
     // push with the active samithi (no-ops in Expo Go / simulator) and route
     // notification taps to the Notices tab.
     registerPushToken()
-    const Notifications = getNotifications()
-    if (!Notifications) return
-    // A notice push carries { type: 'announcement', id }: open that notice.
-    // Anything else (or an older server without an id) lands on the list.
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = (response?.notification?.request?.content?.data ?? {}) as { type?: string; id?: number | string; report_id?: number | string; sam?: string }
+    // One routing for a tapped notification, from the phone's notification
+    // listener or the website's service worker (WEB-PUSH-7)
+    const open = (data: PushData): void => {
       const id = Number(data.id)
       // "Please update eSamithi" (scripts/announceAppVersion.js): straight to Play
       if (data.type === 'app_update') { void openStore(); return }
@@ -45,31 +42,37 @@ export default function TabsLayout(): React.ReactElement {
       if (agendaPush) {
         const reportId = Number(data.report_id)
         const toComments = data.type === 'agenda_comment' || data.type === 'agenda_secretary'
-        const open = (): void => {
+        const go = (): void => {
           if (Number.isFinite(reportId) && reportId > 0) router.push(toComments ? `/meeting-records/${reportId}/comments` : `/meeting-records/${reportId}`)
           else router.push({ pathname: '/meeting-records', params: { category: 'agenda' } })
         }
         if (data.sam && data.sam !== activeProfile?.slug && profiles.some((pr) => pr.slug === data.sam)) {
-          switchProfile(data.sam).then(open).catch(() => {})
-        } else open()
+          switchProfile(data.sam).then(go).catch(() => {})
+        } else go()
         return
       }
       if (data.type === 'minutes' || data.type === 'minutes_comment' || data.type === 'minutes_secretary') {
         const reportId = Number(data.report_id)
-        const open = (): void => {
+        const go = (): void => {
           if (data.type === 'minutes_secretary') router.push('/meeting-records/secretary')
           else if (Number.isFinite(reportId) && reportId > 0) router.push(data.type === 'minutes_comment' ? `/meeting-records/${reportId}/comments` : `/meeting-records/${reportId}`)
           else router.push('/meeting-records')
         }
         if (data.sam && data.sam !== activeProfile?.slug && profiles.some((pr) => pr.slug === data.sam)) {
-          switchProfile(data.sam).then(open).catch(() => {})
-        } else open()
+          switchProfile(data.sam).then(go).catch(() => {})
+        } else go()
         return
       }
       if (data.type === 'announcement' && Number.isFinite(id) && id > 0) router.push(`/notice/${id}`)
       else router.push('/(tabs)/notices')
+    }
+    const offWeb = onPushOpen(open)
+    const Notifications = getNotifications()
+    if (!Notifications) return offWeb
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      open((response?.notification?.request?.content?.data ?? {}) as PushData)
     })
-    return () => sub.remove()
+    return () => { sub.remove(); offWeb() }
   }, [router, activeProfile?.slug, profiles, switchProfile])
 
   return (

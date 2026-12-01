@@ -20,6 +20,7 @@ import {
   upsertProfile,
   type SamithiProfile
 } from '../lib/profiles'
+import { forgetPushForSignOut } from '../lib/push'
 
 type AuthStatus = 'loading' | 'signedOut' | 'signedIn'
 
@@ -188,6 +189,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     const active = activeRef.current
     const key = active ? refreshTokenKey(active.slug) : REFRESH_TOKEN_KEY
     const stored = await SecureStore.getItemAsync(key).catch(() => null)
+    // Website: this society stops notifying this browser (WEB-AUTH-6). Needs
+    // the session, so it runs before the logout below; a no-op on the phone.
+    await forgetPushForSignOut()
     if (stored) {
       // Best-effort server-side revocation; local cleanup happens regardless
       api.post('/member-auth/logout', { refresh_token: stored }).catch(() => {})

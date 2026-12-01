@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Builds the member website for iPhone (docs/MEMBER-PWA-REQUIREMENTS.md §2).
 //
-//   node scripts/build-member-web.mjs testbed   → web-build/testbed  (console.esamithi.com/m/)
+//   node scripts/build-member-web.mjs testbed   → web-build/testbed  (console.esamithi.com/iphone/)
 //   node scripts/build-member-web.mjs prod      → web-build/prod     (m.esamithi.com)
 //
 // The website needs a few settings the Android app must not get: a single-page
-// export, the /m base path on the testbed, and per-screen code splitting.
+// export, the /iphone base path on the testbed, and per-screen code splitting.
 // app.json feeds the Android runtime fingerprint, so changing it would cut
 // every installed phone off from over-the-air updates. The export therefore
 // runs from a temporary copy with those settings; the real app.json is never
@@ -19,7 +19,10 @@ import { fileURLToPath } from 'node:url'
 
 const ENVS = {
   // `api` is the directory's api_url for the societies this site serves (§3.6)
-  testbed: { base: '/m', api: 'http://212.227.103.150/api/v1' },
+  // Not "/m": expo-router strips the base from the start of every path it
+  // parses, so /meeting-records became "eeting-records" (and /me, /money…).
+  // No screen's address may start with the testbed base.
+  testbed: { base: '/iphone', api: 'http://212.227.103.150/api/v1' },
   prod: { base: '', api: 'https://api.esamithi.com/api/v1' }
 }
 const THEME = '#1E64D4'

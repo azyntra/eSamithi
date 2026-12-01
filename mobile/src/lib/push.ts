@@ -69,3 +69,14 @@ export async function registerPushToken(): Promise<void> {
     // Simulator / denied permissions / missing native module — feed still works
   }
 }
+
+// Website-only behaviour (push.web.ts); the phone needs neither: its Expo
+// token is replaced on the next sign-in, and taps arrive through
+// expo-notifications' response listener.
+export async function forgetPushForSignOut(): Promise<void> {}
+
+export type PushData = { type?: string; id?: number | string; report_id?: number | string; sam?: string }
+
+export function onPushOpen(_handler: (data: PushData) => void): () => void { // eslint-disable-line @typescript-eslint/no-unused-vars
+  return () => {}
+}
