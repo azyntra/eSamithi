@@ -1,4 +1,5 @@
 const express = require('express');
+const webPush = require('../lib/webPush');
 const { getPool } = require('../db');
 const { memberAuthMiddleware } = require('../middleware/memberAuth');
 const { getMemberStatement } = require('../lib/memberQueries');
@@ -340,6 +341,40 @@ router.post('/push-token', async (req, res, next) => {
        ON DUPLICATE KEY UPDATE member_id = VALUES(member_id), platform = VALUES(platform)`,
       [req.member.id, token, platform || null]
     );
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+// ── Notifications for the iPhone website (WEB-PUSH-2) ───────────────────────
+// GET /api/v1/me/web-push/key — the VAPID public key the browser subscribes with
+router.get('/web-push/key', (req, res) => {
+  const key = webPush.publicKey();
+  if (!key) return res.status(503).json({ error: 'Notifications are not set up on this server', code: 'WEB_PUSH_OFF' });
+  res.json({ key });
+});
+
+// POST /api/v1/me/web-push { subscription } — idempotent on the endpoint; the
+// same browser signed in to another society keeps its row in that society
+router.post('/web-push', async (req, res, next) => {
+  try {
+    const sub = webPush.parseSubscription(req.body && req.body.subscription);
+    if (!sub) return res.status(400).json({ error: 'Invalid push subscription' });
+    const ua = String(req.headers['user-agent'] || '').slice(0, 255) || null;
+    await getPool().query(
+      `INSERT INTO member_web_push_subscriptions (member_id, endpoint, p256dh, auth, user_agent) VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE member_id = VALUES(member_id), p256dh = VALUES(p256dh), auth = VALUES(auth), user_agent = VALUES(user_agent)`,
+      [req.member.id, sub.endpoint, sub.p256dh, sub.auth, ua]
+    );
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/v1/me/web-push { endpoint } — notifications off, or signing out
+router.delete('/web-push', async (req, res, next) => {
+  try {
+    const endpoint = req.body && req.body.endpoint;
+    if (typeof endpoint !== 'string' || endpoint.length > 512) return res.status(400).json({ error: 'Invalid endpoint' });
+    await getPool().query('DELETE FROM member_web_push_subscriptions WHERE endpoint = ? AND member_id = ?', [endpoint, req.member.id]);
     res.json({ success: true });
   } catch (err) { next(err); }
 });

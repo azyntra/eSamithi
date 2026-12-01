@@ -719,6 +719,25 @@ async function meetingAgendas(pool) {
   }
 }
 
+// 025 — the iPhone website's push subscriptions (docs/MEMBER-PWA-REQUIREMENTS.md
+// §5.1, WEB-PUSH-1). One row per browser per society; the push service's
+// endpoint is the identity. A 404/410 from the service deletes the row.
+async function memberWebPush(pool) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS member_web_push_subscriptions (
+    id              INT PRIMARY KEY AUTO_INCREMENT,
+    member_id       INT          NOT NULL,
+    endpoint        VARCHAR(512) NOT NULL,
+    p256dh          VARCHAR(128) NOT NULL,
+    auth            VARCHAR(64)  NOT NULL,
+    user_agent      VARCHAR(255) DEFAULT NULL,
+    created_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    last_success_at DATETIME     DEFAULT NULL,
+    UNIQUE KEY uq_web_push_endpoint (endpoint),
+    KEY idx_web_push_member (member_id),
+    FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -741,5 +760,6 @@ module.exports = [
   { id: '021_meeting_records', up: meetingRecords },
   { id: '022_announcement_minutes', up: announcementMinutes },
   { id: '023_member_sessions_year', up: memberSessionsYear },
-  { id: '024_meeting_agendas', up: meetingAgendas }
+  { id: '024_meeting_agendas', up: meetingAgendas },
+  { id: '025_member_web_push', up: memberWebPush }
 ];
