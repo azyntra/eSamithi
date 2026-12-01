@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { appendPhoto } from './upload'
 import axios from 'axios'
 import { File } from 'expo-file-system'
 import { api, photoUrl } from './client'
@@ -268,7 +269,7 @@ export const minutesApi = {
     const form = new FormData()
     form.append('client_ref', p.clientRef)
     if (p.replacePageId) form.append('replace_page_id', String(p.replacePageId))
-    form.append('photo', { uri: p.uri, name: 'page.jpg', type: 'image/jpeg' } as unknown as Blob)
+    await appendPhoto(form, 'photo', p.uri, 'page.jpg')
     return (await api.post<MinutesDraft>(`${BASE}/${id}/draft/pages`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 })).data
   },
   reorder: async (id: number, pageIds: number[]) => (await api.put<MinutesDraft>(`${BASE}/${id}/draft/pages/order`, { page_ids: pageIds })).data,

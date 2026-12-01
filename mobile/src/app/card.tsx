@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { captureRef } from 'react-native-view-shot'
-import * as Sharing from 'expo-sharing'
+import { CAPTURE_RESULT, shareImage } from '../lib/shareImage'
 import { useT } from '../i18n'
 import { usePalette } from '../theme'
 import { useProfile, useSocietyInfo } from '../api/hooks'
@@ -29,13 +29,8 @@ export default function MemberCardScreen(): React.ReactElement {
     if (sharing) return
     setSharing(true)
     try {
-      const uri = await captureRef(shotRef, { format: 'png', quality: 1 })
-      if (!(await Sharing.isAvailableAsync())) throw new Error('sharing unavailable')
-      await Sharing.shareAsync(uri.startsWith('file://') ? uri : `file://${uri}`, {
-        mimeType: 'image/png', // Android share intent
-        UTI: 'public.png', // iOS counterpart
-        dialogTitle: t('mob.cardShare')
-      })
+      const uri = await captureRef(shotRef, { format: 'png', quality: 1, result: CAPTURE_RESULT })
+      await shareImage(uri, t('mob.cardShare'))
     } catch {
       // shareAsync resolves quietly when the user dismisses the sheet, so a
       // throw here is a real failure worth surfacing

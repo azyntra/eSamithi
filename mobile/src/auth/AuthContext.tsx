@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from '../lib/storage'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { useQueryClient } from '@tanstack/react-query'
 import {

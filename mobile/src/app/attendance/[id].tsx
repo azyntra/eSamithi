@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Alert, AppState, Linking, Pressable, ScrollView, Text, TextInput, View, Platform } from 'react-native'
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera'
 import { useKeepAwake } from 'expo-keep-awake'
 import * as Haptics from 'expo-haptics'
@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useIsFocused, useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useT } from '../../i18n'
+import { WebNotYet } from '../../ui/WebNotYet'
 import { radius, spacing, usePalette } from '../../theme'
 import { interFamily, useType } from '../../typography'
 import {
@@ -46,7 +47,7 @@ interface PendingMark {
 
 const RESULT_MS = 4000
 
-export default function AttendanceScanner(): React.ReactElement {
+function AttendanceScanner(): React.ReactElement {
   useKeepAwake() // FR-4.11: the screen stays on while marking
   const { t } = useT()
   const p = usePalette()
@@ -579,4 +580,9 @@ function ListTab({
       )}
     </Screen>
   )
+}
+
+// The iPhone website shows a pointer to the Android app instead (OD-W4)
+export default function AttendanceRoute(): React.ReactElement {
+  return Platform.OS === 'web' ? <WebNotYet textKey="mob.attWebOnly" /> : <AttendanceScanner />
 }

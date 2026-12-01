@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from './storage'
 import { useAuth } from '../auth/AuthContext'
 
 // Tracks the highest announcement id the member has SEEN (opened the Notices

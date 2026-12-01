@@ -29,8 +29,10 @@ export function reportError(err: unknown, isFatal: boolean, context: string): vo
         `${target.url}/client-errors`,
         {
           platform: Platform.OS,
-          app_version: `${Constants.expoConfig?.version ?? '?'} (${Updates.updateId?.slice(0, 8) ?? 'embedded'})`,
-          update_id: Updates.updateId ?? null,
+          app_version: Platform.OS === 'web'
+            ? `web (${process.env.EXPO_PUBLIC_WEB_BUILD ?? 'dev'})`
+            : `${Constants.expoConfig?.version ?? '?'} (${Updates.updateId?.slice(0, 8) ?? 'embedded'})`,
+          update_id: Platform.OS === 'web' ? null : Updates.updateId ?? null,
           is_fatal: isFatal,
           message: e.message,
           stack: e.stack ?? null,

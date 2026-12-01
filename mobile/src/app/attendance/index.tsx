@@ -1,7 +1,8 @@
 import React from 'react'
-import { View } from 'react-native'
+import { View, Platform } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useT } from '../../i18n'
+import { WebNotYet } from '../../ui/WebNotYet'
 import { useAttendanceEvents, type AttendanceEvent } from '../../api/hooks'
 import { dayLabelKey } from '../../lib/attendance'
 import { formatDate } from '../../lib/date'
@@ -10,7 +11,7 @@ import { Button, Callout, Card, EmptyState, ErrorView, ListRow, Screen, Skeleton
 // Mark Attendance — the events open for marking from a phone (yesterday,
 // today, tomorrow). Reached only by attendance staff; the server refuses
 // everyone else, and the guard in useAttendanceGuard sends them home.
-export default function AttendanceEvents(): React.ReactElement {
+function AttendanceEvents(): React.ReactElement {
   const { t } = useT()
   const router = useRouter()
   const events = useAttendanceEvents()
@@ -57,4 +58,9 @@ export default function AttendanceEvents(): React.ReactElement {
       )}
     </Screen>
   )
+}
+
+// The iPhone website shows a pointer to the Android app instead (OD-W4)
+export default function AttendanceRoute(): React.ReactElement {
+  return Platform.OS === 'web' ? <WebNotYet textKey="mob.attWebOnly" /> : <AttendanceEvents />
 }

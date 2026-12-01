@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useAuth } from '../../auth/AuthContext'
-import { resolveSamithiCode, type ResolveErrorKind, type SamithiProfile } from '../../lib/profiles'
+import { LINK_CODE, resolveSamithiCode, type ResolveErrorKind, type SamithiProfile } from '../../lib/profiles'
 import { useT } from '../../i18n'
 import { usePalette } from '../../theme'
 import { Button, Card, GroupLabel, Input, LogoTile, Subtitle, Title } from '../../ui'
@@ -27,7 +27,12 @@ export default function SamithiCode(): React.ReactElement {
   const router = useRouter()
   const { profiles, setPendingProfile } = useAuth()
   const insets = useSafeAreaInsets()
-  const [code, setCode] = useState('')
+  // The QR poster's link carries the society code: /?code=SAM-4217 (WEB-INST-3)
+  const params = useLocalSearchParams<{ code?: string }>()
+  const [code, setCode] = useState(() => {
+    const linked = typeof params.code === 'string' ? params.code : LINK_CODE
+    return linked ? formatSamithiCode(linked) : ''
+  })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [found, setFound] = useState<SamithiProfile | null>(null)
@@ -53,6 +58,7 @@ export default function SamithiCode(): React.ReactElement {
       setError(
         kind === 'unknown' ? t('mob.samithiUnknown')
         : kind === 'inactive' ? t('mob.samithiInactive')
+        : kind === 'otherServer' ? t('mob.samithiOtherServer')
         : t('mob.samithiNetErr')
       )
     } finally {

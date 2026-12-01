@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react'
-import { Alert, Switch, Text, View } from 'react-native'
+import { Alert, Switch, Text, View, Platform } from 'react-native'
 import { useRouter, type Href } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import Constants from 'expo-constants'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from '../../lib/storage'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { BIOMETRIC_KEY, useAuth } from '../../auth/AuthContext'
+import { SHOW_INSTALL_ITEM } from '../../lib/install'
 import { useT } from '../../i18n'
 import { useProfile, useSocietyInfo } from '../../api/hooks'
 import { radius, spacing, type as typeScale, usePalette, useThemeMode, type ThemeMode } from '../../theme'
@@ -50,6 +51,8 @@ export default function Me(): React.ReactElement {
   const [switching, setSwitching] = useState(false)
 
   useEffect(() => {
+    // The website has no fingerprint / Face ID sign-in in v1 (OD-W3): no switch
+    if (Platform.OS === 'web') return
     ;(async () => {
       try {
         const available = (await LocalAuthentication.hasHardwareAsync()) && (await LocalAuthentication.isEnrolledAsync())
@@ -173,6 +176,7 @@ export default function Me(): React.ReactElement {
       ) : null}
 
       <GroupLabel>{t('mob.meApp')}</GroupLabel>
+      {SHOW_INSTALL_ITEM ? group([{ href: '/install', icon: 'add-circle-outline', label: t('mob.installMenu') }]) : null}
       <Card>
         <Text style={{ color: p.text, fontSize: typeScale.body, fontFamily: ty.family.semibold, lineHeight: ty.lh(typeScale.body), marginBottom: spacing.sm }}>{t('mob.language')}</Text>
         <LangToggle />

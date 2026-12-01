@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from '../../lib/storage'
 import { useQueryClient } from '@tanstack/react-query'
 import { useT } from '../../i18n'
 import { spacing, usePalette } from '../../theme'

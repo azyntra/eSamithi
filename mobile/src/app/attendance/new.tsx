@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
-import { Text, View } from 'react-native'
+import { Text, View, Platform } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useT } from '../../i18n'
+import { WebNotYet } from '../../ui/WebNotYet'
 import { usePalette } from '../../theme'
 import { useType } from '../../typography'
 import { useAttendanceEvents, useCreateAttendanceEvent, type AttendanceEventType, type AttendanceMode } from '../../api/hooks'
@@ -11,7 +12,7 @@ import { Button, Callout, GroupLabel, Input, Screen, SegmentedTabs, useToast } f
 // Create an event from the phone (requirements FR-3.2): a funeral is often
 // announced when the office is closed. The date can only be yesterday, today
 // or tomorrow — the same window the server enforces.
-export default function NewAttendanceEvent(): React.ReactElement {
+function NewAttendanceEvent(): React.ReactElement {
   const { t } = useT()
   const p = usePalette()
   const ty = useType()
@@ -90,4 +91,9 @@ export default function NewAttendanceEvent(): React.ReactElement {
       <Button label={t('mob.attCreate')} icon="checkmark-circle-outline" onPress={submit} loading={create.isPending} />
     </Screen>
   )
+}
+
+// The iPhone website shows a pointer to the Android app instead (OD-W4)
+export default function AttendanceRoute(): React.ReactElement {
+  return Platform.OS === 'web' ? <WebNotYet textKey="mob.attWebOnly" /> : <NewAttendanceEvent />
 }

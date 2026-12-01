@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, Switch, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Switch, View, Platform } from 'react-native'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from '../../../lib/storage'
 import * as WebBrowser from 'expo-web-browser'
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useQueryClient } from '@tanstack/react-query'
 import { useT } from '../../../i18n'
+import { WebNotYet } from '../../../ui/WebNotYet'
 import { radius, spacing, usePalette } from '../../../theme'
 import { useAuth } from '../../../auth/AuthContext'
 import { uuid4 } from '../../../lib/attendance'
@@ -55,7 +56,7 @@ export { ErrorBoundary } from '../../../ui/ErrorScreen'
 // /meeting-records/draft/new is the new-minutes form; creating the draft
 // turns this same screen into its editor. No navigation happens at that
 // moment (a replace there left Android with a blank window, 25 Nov 2026).
-export default function MinutesDraftRoute(): React.ReactElement {
+function MinutesDraftRoute(): React.ReactElement {
   const { id, category } = useLocalSearchParams<{ id: string; category?: string }>()
   const router = useRouter()
   const { t } = useT()
@@ -567,4 +568,10 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
       {page ? <PhotoViewer photos={[absolute(page.url) ?? '']} initialIndex={0} visible={zoom} onClose={() => setZoom(false)} /> : null}
     </Screen>
   )
+}
+
+// The Secretary's tools come to the iPhone website in phase W3
+// (docs/MEMBER-PWA-REQUIREMENTS.md §6); until then, a pointer
+export default function SecretaryRoute(): React.ReactElement {
+  return Platform.OS === 'web' ? <WebNotYet textKey="mob.secWebSoon" icon="create-outline" /> : <MinutesDraftRoute />
 }

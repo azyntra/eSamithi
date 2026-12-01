@@ -28,7 +28,7 @@ server {
     gzip on;
     gzip_vary on;
     gzip_min_length 1024;
-    gzip_types text/css application/javascript text/javascript application/json application/manifest+json image/svg+xml text/plain;
+    gzip_types text/css application/javascript text/javascript application/json application/manifest+json image/svg+xml text/plain font/ttf application/x-font-ttf;
 
     location = / { return 302 /admin/; }
 
@@ -77,12 +77,51 @@ server {
         add_header Service-Worker-Allowed "/app/";
     }
     location /app/ {
+        # Preview gate: the QA host is public and carries a real samithi.
+        auth_basic "eSamithi QA";
+        auth_basic_user_file /etc/nginx/conf.d/app.htpasswd;
         alias /srv/app/current/;
         try_files $uri $uri/ /app/index.html;
         add_header Cache-Control "no-cache";
         add_header X-Content-Type-Options "nosniff";
         add_header Referrer-Policy "strict-origin-when-cross-origin";
         add_header X-Frame-Options "DENY";
+    }
+
+    # Member website for iPhone, testbed (docs/MEMBER-PWA-REQUIREMENTS.md §2.2).
+    # Built with base /m (mobile/scripts/build-member-web.mjs testbed) and
+    # published by deploy/prod/deploy-member-web.sh TARGET=testbed into
+    # /srv/app/member (inside the existing /srv/app mount: no compose change).
+    # NO basic auth: a Home Screen app can't answer the prompt, and every
+    # screen behind sign-in needs the member's PIN anyway.
+    location /m/_expo/ {
+        alias /srv/app/member/pool/_expo/;
+        include /etc/nginx/conf.d/member-headers.inc;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+    location /m/assets/ {
+        alias /srv/app/member/pool/assets/;
+        include /etc/nginx/conf.d/member-headers.inc;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+    location = /m/sw.js {
+        alias /srv/app/member/current/sw.js;
+        include /etc/nginx/conf.d/member-headers.inc;
+        add_header Cache-Control "no-cache" always;
+        add_header Service-Worker-Allowed "/m/";
+    }
+    location = /m/manifest.webmanifest {
+        alias /srv/app/member/current/manifest.webmanifest;
+        default_type application/manifest+json;
+        include /etc/nginx/conf.d/member-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+    location = /m { return 301 /m/; }
+    location /m/ {
+        alias /srv/app/member/current/;
+        try_files $uri $uri/ /m/index.html;
+        include /etc/nginx/conf.d/member-headers.inc;
+        add_header Cache-Control "no-cache" always;
     }
 
     # Platform operator API

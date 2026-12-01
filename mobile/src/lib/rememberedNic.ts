@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from './storage'
 
 // The NIC a member last signed in with, per samithi, so a returning member
 // only enters their PIN (redesign §6.1.5). Kept in SecureStore with the

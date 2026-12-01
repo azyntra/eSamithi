@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { appendPhoto } from './upload'
 import { api } from './client'
 
 // ── Server response shapes (cents everywhere, dates as YYYY-MM-DD) ──
@@ -407,10 +408,9 @@ export function useCreatePurukaPost() {
       form.append('negotiable', data.negotiable ? '1' : '0')
       form.append('phone', data.phone)
       form.append('location', data.location)
-      data.photoUris.forEach((uri, i) => {
-        // React Native FormData file part: { uri, name, type }
-        form.append('photos', { uri, name: `photo${i}.jpg`, type: 'image/jpeg' } as unknown as Blob)
-      })
+      for (const [i, uri] of data.photoUris.entries()) {
+        await appendPhoto(form, 'photos', uri, `photo${i}.jpg`)
+      }
       return (await api.post('/puruka', form, {
         headers: { 'Content-Type': 'multipart/form-data' },
         timeout: 60000

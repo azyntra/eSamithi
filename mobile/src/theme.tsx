@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useColorScheme } from 'react-native'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from './lib/storage'
 
 // Palette mirroring the web and desktop apps' token theme, so a member's app
 // and the officer's screen read as one product.

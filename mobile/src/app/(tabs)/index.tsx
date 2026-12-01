@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Text, View } from 'react-native'
+import { Text, View, Platform } from 'react-native'
 import { useFocusEffect, useRouter, type Href } from 'expo-router'
 import { setStatusBarStyle } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from '../../lib/storage'
 import { useT } from '../../i18n'
 import { radius, spacing, type as typeScale, usePalette, useThemeMode } from '../../theme'
 import { useType } from '../../typography'
@@ -72,6 +72,9 @@ export default function Home(): React.ReactElement {
   )
 
   useEffect(() => {
+    // "The app has a fresh look" is for Android members who knew the old app;
+    // the iPhone website has no old version to compare with
+    if (Platform.OS === 'web') return
     try {
       SecureStore.getItemAsync(WHATS_NEW_KEY).then((v) => { if (v !== '1') setWhatsNew(true) }).catch(() => {})
     } catch {

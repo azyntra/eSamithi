@@ -12,6 +12,8 @@ import { useType } from '../typography'
 import { BrandLoading } from '../ui'
 import { ToastProvider } from '../ui/toast'
 import { AppUpdatePrompt } from '../lib/appUpdate'
+import { InstallPrompt } from '../lib/install'
+import { AlertHost } from '../lib/alertHost'
 import '../lib/queryFocus' // wires app-foreground → React Query refetch
 import '../lib/errorReporter' // global JS crash reports → /client-errors
 import { useReducedMotion } from '../motion'
@@ -56,6 +58,8 @@ function RootNavigator(): React.ReactElement {
     <>
     <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     <AppUpdatePrompt />
+    <InstallPrompt />
+    <AlertHost />
     <Stack
       screenOptions={{
         headerStyle: { backgroundColor: p.surface },
@@ -78,6 +82,7 @@ function RootNavigator(): React.ReactElement {
         <Stack.Screen name="guarantees" options={{ title: t('mob.guarantees') }} />
         <Stack.Screen name="society" options={{ title: t('mob.societyInfo') }} />
         <Stack.Screen name="help" options={{ title: t('mob.help') }} />
+        <Stack.Screen name="install" options={{ title: t('mob.installTitle') }} />
         <Stack.Screen name="card" options={{ title: t('mob.memberCard') }} />
         <Stack.Screen name="dues" options={{ title: t('mob.duesDetail') }} />
         <Stack.Screen name="requests" options={{ title: t('mob.requests') }} />

@@ -54,3 +54,7 @@ playwright-report/
 # Intermediates from docs/build-pdf.mjs (KEEP_HTML=1 leaves these behind)
 docs/.*.tmp.html
 docs/.*.body.html
+
+# Member website build copy (mobile/scripts/build-member-web.mjs). Not in
+# mobile/.gitignore: that file feeds the Android runtime fingerprint.
+mobile/.web-tmp/

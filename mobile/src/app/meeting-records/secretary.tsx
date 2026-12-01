@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { View, Platform } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useT } from '../../i18n'
+import { WebNotYet } from '../../ui/WebNotYet'
 import { spacing, usePalette } from '../../theme'
 import { formatDate } from '../../lib/date'
 import { errorCode, formatDuration, minutesApi, putDraft, useSecretaryHub, type Category, type MinutesRow } from '../../api/minutes'
@@ -16,7 +17,7 @@ export { ErrorBoundary } from '../../ui/ErrorScreen'
 // The Secretary's starting point (MINUTES §8.2.1, AGENDAS §8.2.1). One kind of
 // record at a time — Agendas | Minutes — and on each the same three steps in
 // the same order: start a new one, continue a draft, update a published one.
-export default function SecretaryHub(): React.ReactElement {
+function SecretaryHub(): React.ReactElement {
   const { t } = useT()
   const router = useRouter()
   const toast = useToast()
@@ -203,4 +204,10 @@ function Side({
       ))}
     </View>
   )
+}
+
+// The Secretary's tools come to the iPhone website in phase W3
+// (docs/MEMBER-PWA-REQUIREMENTS.md §6); until then, a pointer
+export default function SecretaryRoute(): React.ReactElement {
+  return Platform.OS === 'web' ? <WebNotYet textKey="mob.secWebSoon" icon="create-outline" /> : <SecretaryHub />
 }

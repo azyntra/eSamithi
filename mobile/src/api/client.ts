@@ -1,6 +1,6 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import Constants from 'expo-constants'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from '../lib/storage'
 import { Platform } from 'react-native'
 import { refreshTokenKey } from '../lib/profiles'
 
@@ -41,7 +41,16 @@ export function setActiveApi(profile: ActiveApi | null): void {
   activeApi = profile
 }
 
+// The iPhone website (docs/MEMBER-PWA-REQUIREMENTS.md §2.2, §3) always talks to
+// the server it was loaded from: nginx proxies /api/ on the member site, so the
+// sign-in cookie is same-origin and Safari keeps it
+export const IS_WEB = Platform.OS === 'web'
+export function webApiBase(): string {
+  return `${globalThis.location?.origin ?? ''}/api/v1`
+}
+
 function currentApiUrl(): string {
+  if (IS_WEB) return webApiBase()
   return activeApi?.apiUrl ?? API_URL
 }
 
@@ -93,6 +102,8 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const slug = currentSlug()
   if (slug) config.headers['X-Samithi'] = slug
   config.headers['X-App-Platform'] = Platform.OS
+  // Website: the refresh token travels as an HttpOnly cookie (WEB-AUTH-1)
+  if (IS_WEB) config.headers['X-Client'] = 'web'
   if (APP_VERSION) config.headers['X-App-Version'] = APP_VERSION
   if (accessToken && !config.url?.startsWith('/member-auth/')) {
     config.headers.Authorization = `Bearer ${accessToken}`
@@ -111,13 +122,18 @@ export async function refreshSession(): Promise<string | null> {
         const stored = await SecureStore.getItemAsync(key)
         if (!stored) return null
         const slug = currentSlug()
+        const headers: Record<string, string> = {}
+        if (slug) headers['X-Samithi'] = slug
+        if (IS_WEB) headers['X-Client'] = 'web'
+        // The website sends no token: the server reads its cookie (WEB-AUTH-2)
         const res = await axios.post(
           `${currentApiUrl()}/member-auth/refresh`,
-          { refresh_token: stored },
-          { timeout: 20000, headers: slug ? { 'X-Samithi': slug } : undefined }
+          IS_WEB ? {} : { refresh_token: stored },
+          { timeout: 20000, headers, withCredentials: IS_WEB }
         )
-        const { token, refresh_token } = res.data
-        await SecureStore.setItemAsync(key, refresh_token)
+        const { token, refresh_token } = res.data as { token: string; refresh_token?: string }
+        // On the website this writes only the "signed in here" marker (storage.web.ts)
+        await SecureStore.setItemAsync(key, refresh_token ?? stored)
         setAccessToken(token)
         return token as string
       } catch (err) {

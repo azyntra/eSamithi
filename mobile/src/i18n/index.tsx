@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import * as SecureStore from 'expo-secure-store'
+import * as SecureStore from '../lib/storage'
 import { en, type TranslationKey } from './en'
 import { si } from './si'
 import { MONTHS_LONG, MONTHS_SHORT } from './months'
