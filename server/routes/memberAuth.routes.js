@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const rateLimit = require('express-rate-limit');
 const { getPool } = require('../db');
 const { enrollAuthMiddleware } = require('../middleware/memberAuth');
+const memberCookie = require('../lib/memberCookie');
 
 const router = express.Router();
 
@@ -102,6 +103,7 @@ router.post('/reset-pin', authLimiter, verifyIdentityHandler);
 // POST /api/v1/member-auth/set-pin — requires the enrollment token
 router.post('/set-pin', enrollAuthMiddleware, async (req, res, next) => {
   try {
+    if (memberCookie.isWeb(req) && !memberCookie.sameOriginGuard(req, res)) return;
     const { pin } = req.body;
     const pinError = validatePin(pin);
     if (pinError) return res.status(400).json({ error: pinError });
@@ -117,13 +119,14 @@ router.post('/set-pin', enrollAuthMiddleware, async (req, res, next) => {
     await pool.query('UPDATE member_refresh_tokens SET revoked_at = NOW() WHERE member_id = ? AND revoked_at IS NULL', [req.member.id]);
 
     const refreshToken = await issueRefreshToken(pool, req.member.id);
-    res.json({ success: true, token: signAccessToken(req.member.id, req.tenant), refresh_token: refreshToken });
+    memberCookie.sessionReply(req, res, { success: true, token: signAccessToken(req.member.id, req.tenant) }, refreshToken);
   } catch (err) { next(err); }
 });
 
 // POST /api/v1/member-auth/login — NIC + PIN
 router.post('/login', authLimiter, async (req, res, next) => {
   try {
+    if (memberCookie.isWeb(req) && !memberCookie.sameOriginGuard(req, res)) return;
     const { nic, pin } = req.body;
     if (!nic || !pin) return res.status(400).json({ error: 'NIC and PIN are required' });
 
@@ -163,7 +166,7 @@ router.post('/login', authLimiter, async (req, res, next) => {
 
     await pool.query('UPDATE members SET failed_pin_attempts = 0, pin_locked_until = NULL WHERE id = ?', [member.id]);
     const refreshToken = await issueRefreshToken(pool, member.id);
-    res.json({ success: true, token: signAccessToken(member.id, req.tenant), refresh_token: refreshToken });
+    memberCookie.sessionReply(req, res, { success: true, token: signAccessToken(member.id, req.tenant) }, refreshToken);
   } catch (err) { next(err); }
 });
 
@@ -173,8 +176,19 @@ router.post('/login', authLimiter, async (req, res, next) => {
 // signed the member out.
 router.post('/refresh', async (req, res, next) => {
   try {
-    const { refresh_token } = req.body;
-    if (!refresh_token) return res.status(400).json({ error: 'Refresh token required' });
+    // The website presents its cookie (WEB-AUTH-2); the app, the body token
+    const web = memberCookie.isWeb(req);
+    if (web && !memberCookie.sameOriginGuard(req, res)) return;
+    const refresh_token = web ? memberCookie.readToken(req) : req.body.refresh_token;
+    if (!refresh_token) {
+      return web
+        ? res.status(401).json({ error: 'Session expired. Please log in again.' })
+        : res.status(400).json({ error: 'Refresh token required' });
+    }
+    const expired = () => {
+      if (web) memberCookie.clearToken(res, req);
+      return res.status(401).json({ error: 'Session expired. Please log in again.' });
+    };
 
     const pool = getPool();
     const [rows] = await pool.query(
@@ -184,32 +198,36 @@ router.post('/refresh', async (req, res, next) => {
        WHERE rt.token_hash = ? AND rt.revoked_at IS NULL AND rt.expires_at > NOW()`,
       [sha256(String(refresh_token))]
     );
-    if (rows.length === 0) return res.status(401).json({ error: 'Session expired. Please log in again.' });
+    if (rows.length === 0) return expired();
 
     const row = rows[0];
     const active = row.is_active === null || Number(row.is_active) === 1;
     const enabled = row.app_enabled === null || Number(row.app_enabled) === 1;
-    if (!active || !enabled) return res.status(401).json({ error: 'Session expired. Please log in again.' });
+    if (!active || !enabled) return expired();
 
     await pool.query(
       'UPDATE member_refresh_tokens SET expires_at = DATE_ADD(NOW(), INTERVAL ? DAY) WHERE id = ?',
       [REFRESH_TOKEN_DAYS, row.id]
     );
-    // Same token back, so app builds that store whatever arrives keep working
-    res.json({ success: true, token: signAccessToken(row.member_id, req.tenant), refresh_token: String(refresh_token) });
+    // Same token back, so app builds that store whatever arrives keep working;
+    // the website's cookie gets a fresh year
+    memberCookie.sessionReply(req, res, { success: true, token: signAccessToken(row.member_id, req.tenant) }, String(refresh_token));
   } catch (err) { next(err); }
 });
 
 // POST /api/v1/member-auth/logout — revoke the presented refresh token
 router.post('/logout', async (req, res, next) => {
   try {
-    const { refresh_token } = req.body;
+    const web = memberCookie.isWeb(req);
+    if (web && !memberCookie.sameOriginGuard(req, res)) return;
+    const refresh_token = web ? memberCookie.readToken(req) : req.body.refresh_token;
     if (refresh_token) {
       await getPool().query(
         'UPDATE member_refresh_tokens SET revoked_at = NOW() WHERE token_hash = ? AND revoked_at IS NULL',
         [sha256(String(refresh_token))]
       );
     }
+    if (web) memberCookie.clearToken(res, req);
     res.json({ success: true });
   } catch (err) { next(err); }
 });
