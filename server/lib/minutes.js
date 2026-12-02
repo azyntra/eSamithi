@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const files = require('./privateFiles');
 const media = require('./minutesMedia');
+const mp4 = require('./mp4');
 const { sendPushToAllMembers, sendPushToMembers } = require('./push');
 const { societyToday } = require('./attendance');
 const agendas = require('./agendas');
@@ -616,6 +617,20 @@ async function audioChunk(pool, tenant, actor, reportId, uploadId, range, buffer
   });
 }
 
+// A recording made in a browser gets one index so every phone can jump to a
+// time in it (lib/mp4.js). If it can't be rewritten it is kept as it arrived.
+function makeSeekable(file) {
+  try {
+    const r = mp4.defragment(fs.readFileSync(file));
+    if (!r) return null;
+    fs.writeFileSync(file, r.data);
+    return { bytes: r.data.length, durationMs: r.durationMs };
+  } catch (err) {
+    console.error('[minutes] recording kept as uploaded:', err.message);
+    return null;
+  }
+}
+
 async function completeAudio(pool, tenant, actor, reportId, uploadId) {
   requirePublisher(actor);
   const draft = await loadDraft(pool, reportId);
@@ -634,8 +649,9 @@ async function completeAudio(pool, tenant, actor, reportId, uploadId) {
   if (!kind) {
     fs.rmSync(tmp, { force: true });
     await pool.query('DELETE FROM meeting_audio_uploads WHERE id = ?', [up.id]);
-    throw fail(400, 'UNSUPPORTED_TYPE', 'That file is not a recording eSamithi can play. Use an m4a, mp3, aac, wav or ogg file.');
+    throw fail(400, 'UNSUPPORTED_TYPE', 'That file is not a recording eSamithi can play. Use an m4a, mp3, aac, wav, ogg or webm file.');
   }
+  const fixed = kind.ext === '.m4a' ? makeSeekable(tmp) : null;
   const name = files.newName(kind.ext);
   files.dir(tenant, ...reportArea(reportId));
   fs.renameSync(tmp, absOf(tenant, reportId, name));
@@ -645,7 +661,7 @@ async function completeAudio(pool, tenant, actor, reportId, uploadId) {
     old = d.audio_file;
     await conn.query(
       'UPDATE meeting_report_versions SET audio_file = ?, audio_ms = ?, audio_bytes = ?, audio_mime = ? WHERE id = ?',
-      [name, up.duration_ms, up.total_bytes, kind.mime, d.id]
+      [name, up.duration_ms ?? (fixed ? fixed.durationMs : null), fixed ? fixed.bytes : up.total_bytes, kind.mime, d.id]
     );
     await conn.query('UPDATE meeting_audio_uploads SET completed_at = NOW() WHERE id = ?', [up.id]);
   });

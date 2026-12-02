@@ -231,6 +231,29 @@ test('audio: resumable chunks, and publishing waits for them', async () => {
   assert.strictEqual((await ranged.arrayBuffer()).byteLength, 100);
 });
 
+test('audio from a browser: stored with one index, its real length, and playable from anywhere', async () => {
+  const file = fs.readFileSync(path.join(__dirname, 'fixtures', 'browser-recording.mp4'));
+  const uploadId = uuid();
+  const up = `/${reportId}/draft/audio/uploads`;
+  await me('kamal', 'POST', up, { upload_id: uploadId, total_bytes: file.length, duration_ms: null });
+  await me('kamal', 'PUT', `${up}/${uploadId}`, file, { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes 0-${file.length - 1}/${file.length}` });
+  const done = await me('kamal', 'POST', `${up}/${uploadId}/complete`);
+  assert.strictEqual(done.status, 200);
+  assert.ok(Math.abs(done.body.audio_ms - 3000) < 200);
+  const stored = Buffer.from(await (await fetch(origin + done.body.audio_url)).arrayBuffer());
+  assert.strictEqual(stored.indexOf('moof'), -1);
+  assert.ok(stored.indexOf('moov') < stored.indexOf('mdat'), 'the index comes first');
+
+  // WebM (Chrome, Firefox) is accepted and served as what it is
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), crypto.randomBytes(500)]);
+  const id2 = uuid();
+  await me('kamal', 'POST', up, { upload_id: id2, total_bytes: webm.length, duration_ms: 62000 });
+  await me('kamal', 'PUT', `${up}/${id2}`, webm, { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes 0-${webm.length - 1}/${webm.length}` });
+  const w = await me('kamal', 'POST', `${up}/${id2}/complete`);
+  assert.strictEqual(w.body.audio_mime, 'audio/webm');
+  assert.strictEqual((await fetch(origin + w.body.audio_url)).headers.get('content-type'), 'audio/webm');
+});
+
 const publishRef = uuid();
 
 test('publishing is idempotent: one version, one notice', async () => {

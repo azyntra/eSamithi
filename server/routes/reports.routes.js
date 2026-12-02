@@ -146,7 +146,7 @@ router.get('/app-usage', async (_req, res, next) => {
               TIMESTAMPDIFF(SECOND, a.last_seen_at, NOW())      AS seconds_ago,
               a.app_version,
               COALESCE(a.platform, p.platform)                  AS platform,
-              (p.member_id IS NOT NULL)                         AS push_enabled
+              (p.member_id IS NOT NULL OR EXISTS (SELECT 1 FROM member_web_push_subscriptions w WHERE w.member_id = m.id)) AS push_enabled
        FROM members m
        LEFT JOIN member_app_activity a ON a.member_id = m.id
        LEFT JOIN (SELECT member_id, MAX(platform) AS platform

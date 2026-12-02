@@ -78,7 +78,7 @@ function signedUrl(relPath, { ttl = TTL_SECONDS, name } = {}) {
 }
 
 // Only files this module writes can be named: tenant/area/…/<hex>.<ext>
-const SAFE_REL = /^[a-z0-9][a-z0-9_-]{0,63}(\/[a-z0-9_-]{1,64})*\/[a-f0-9]{32}(_t)?\.(jpg|pdf|m4a|mp3|aac|wav|ogg)$/;
+const SAFE_REL = /^[a-z0-9][a-z0-9_-]{0,63}(\/[a-z0-9_-]{1,64})*\/[a-f0-9]{32}(_t)?\.(jpg|pdf|m4a|mp3|aac|wav|ogg|webm)$/;
 
 function verify(token) {
   const dot = typeof token === 'string' ? token.indexOf('.') : -1;
@@ -98,7 +98,7 @@ function verify(token) {
 
 const CONTENT_TYPES = {
   '.jpg': 'image/jpeg', '.pdf': 'application/pdf', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg',
-  '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg'
+  '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.webm': 'audio/webm'
 };
 
 // GET /api/v1/files/:token — mounted before the tenant middleware: the signed

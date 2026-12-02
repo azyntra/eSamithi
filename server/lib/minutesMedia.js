@@ -80,6 +80,8 @@ function sniffAudio(head) {
   if (ascii(4, 8) === 'ftyp') return { ext: '.m4a', mime: 'audio/mp4' };
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') return { ext: '.wav', mime: 'audio/wav' };
   if (ascii(0, 4) === 'OggS') return { ext: '.ogg', mime: 'audio/ogg' };
+  // Chrome and Firefox record WebM (EBML); Safari records MP4 (WEB-SEC-6)
+  if (head.readUInt32BE(0) === 0x1a45dfa3) return { ext: '.webm', mime: 'audio/webm' };
   if (ascii(0, 3) === 'ID3') return { ext: '.mp3', mime: 'audio/mpeg' };
   if (head[0] === 0xff && (head[1] & 0xf6) === 0xf0) return { ext: '.aac', mime: 'audio/aac' }; // ADTS
   if (head[0] === 0xff && (head[1] & 0xe0) === 0xe0) return { ext: '.mp3', mime: 'audio/mpeg' }; // MPEG frame
