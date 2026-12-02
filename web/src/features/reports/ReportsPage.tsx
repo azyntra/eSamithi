@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, FileDown, Phone, Printer } from 'lucide-react'
+import { AlertTriangle, FileDown, Phone, Printer, QrCode } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
@@ -17,10 +17,12 @@ import { errorMessage } from '@/lib/api/errors'
 import { downloadCsv, toCsv } from '@/lib/format/csv'
 import { formatCurrency, formatNumber } from '@/lib/format/currency'
 import { formatDate, todayIso } from '@/lib/format/dates'
+import { useSession } from '@/lib/api/session'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { filterUsage, STATUS_LABEL, usageRows } from './appUsage'
 import { AppUsageTab } from './AppUsageTab'
+import { buildIphonePosterHtml } from './iphonePoster'
 import { buildReportHtml, type ReportSection } from './print'
 import { useAnnualReport, useAppUsageReport, useArrearsReport, useMonthlyReport } from './queries'
 import type { CategoryRow, Summary } from './types'
@@ -107,6 +109,7 @@ interface ReportsPageProps {
 export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChange }: ReportsPageProps) {
   const { t, lang, monthsLong } = useT()
   const settings = useSettings()
+  const { samithi } = useSession()
   const monthly = useMonthlyReport(year, month, tab === 'monthly')
   const annual = useAnnualReport(year, tab === 'annual')
   const arrears = useArrearsReport(tab === 'arrears')
@@ -230,6 +233,15 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
     }
   }
 
+  const poster = async () => {
+    if (!samithi) return
+    try {
+      setPreview({ title: t('reports.appIphonePoster'), html: await buildIphonePosterHtml({ societyName, code: samithi.code, hostname: window.location.hostname }) })
+    } catch (e) {
+      toast.error(errorMessage(e, t('reports.appIphonePosterFailed')))
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -237,6 +249,11 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
         description={t('reports.subtitle')}
         actions={
           <>
+            {tab === 'app' && samithi && (
+              <Button variant="secondary" onClick={() => void poster()}>
+                <QrCode /> {t('reports.appIphonePoster')}
+              </Button>
+            )}
             <Button variant="secondary" onClick={exportCsv} disabled={!sections}>
               <FileDown /> {t('ledger.exportCsv')}
             </Button>

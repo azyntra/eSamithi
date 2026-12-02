@@ -398,6 +398,8 @@
   "reports.appEnrolled": "යෙදුම සකසා ඇති",
   "reports.appEnrolledHint": "සාමාජිකයින් {total}න් {percent}%",
   "reports.appHoursAgo": "පැය {n}කට පෙර",
+  "reports.appIphonePoster": "iPhone පෝස්ටරය",
+  "reports.appIphonePosterFailed": "පෝස්ටරය සෑදිය නොහැකි විය",
   "reports.appJustNow": "මේ දැන්",
   "reports.appLastSeen": "අවසන් භාවිතය",
   "reports.appLive": "සජීවී · සෑම තත්පර 30කට වරක් යාවත්කාලීන වේ",

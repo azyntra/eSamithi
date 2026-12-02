@@ -17,6 +17,12 @@ export default defineConfig({
   use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure', locale: 'en-GB' },
   projects: [
     { name: 'iphone-13', use: { ...devices['iPhone 13'] } },
-    { name: 'iphone-se', use: { ...devices['iPhone SE'] } }
+    { name: 'iphone-se', use: { ...devices['iPhone SE'] } },
+    // Chromium has a fake microphone, which the recording tests need
+    {
+      name: 'chrome-android',
+      testMatch: /(secretary|member-actions)\.spec/,
+      use: { ...devices['Pixel 7'], channel: process.env.PW_CHANNEL || undefined, permissions: ['microphone'], launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } }
+    }
   ]
 })

@@ -1,15 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, Switch, View, Platform } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Switch, View } from 'react-native'
 import { Image } from 'expo-image'
-import * as ImagePicker from 'expo-image-picker'
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
-import * as SecureStore from '../../../lib/storage'
-import * as WebBrowser from 'expo-web-browser'
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useQueryClient } from '@tanstack/react-query'
 import { useT } from '../../../i18n'
-import { WebNotYet } from '../../../ui/WebNotYet'
 import { radius, spacing, usePalette } from '../../../theme'
 import { useAuth } from '../../../auth/AuthContext'
 import { uuid4 } from '../../../lib/attendance'
@@ -21,6 +16,11 @@ import { DateField } from '../../../ui/auth'
 import { ScalePressable } from '../../../ui/pressable'
 import { PhotoViewer } from '../../../ui/PhotoViewer'
 import { MinutesRecorder } from '../../../ui/MinutesRecorder'
+import { loadPageQueue, savePageQueue } from '../../../lib/pageQueue'
+import { pickPagePhotos, takePagePhoto } from '../../../lib/pagePhoto'
+import { openPdf } from '../../../lib/openPdf'
+import { setBusy as setWorkBusy } from '../../../lib/busy'
+import { clearUnsent } from '../../../lib/unsent'
 import { hasAudioPlayback } from '../../../lib/audioSupport'
 import { MText, Pill } from '../../../ui/minutes'
 import { NewMinutesForm } from '../../../ui/NewMinutesForm'
@@ -36,27 +36,13 @@ interface Pending {
   status: 'waiting' | 'uploading' | 'failed'
 }
 
-// Handwriting stays readable at 2000 px on the long side, JPEG 0.8 (§6.3)
-async function preparePage(asset: { uri: string; width?: number; height?: number }): Promise<string> {
-  const w = asset.width ?? 0
-  const h = asset.height ?? 0
-  let ctx = ImageManipulator.manipulate(asset.uri)
-  if (Math.max(w, h) > 2000) ctx = w >= h ? ctx.resize({ width: 2000 }) : ctx.resize({ height: 2000 })
-  const rendered = await ctx.renderAsync()
-  const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 })
-  return saved.uri
-}
-
-// Pages waiting to upload survive the app closing: kept per society and draft
-const queueKey = (slug: string | undefined, reportId: number): string => `esamithi.mm.queue.${slug ?? 'default'}.${reportId}`
-
 // A render error shows a way back instead of an empty screen, and is reported
 export { ErrorBoundary } from '../../../ui/ErrorScreen'
 
 // /meeting-records/draft/new is the new-minutes form; creating the draft
 // turns this same screen into its editor. No navigation happens at that
 // moment (a replace there left Android with a blank window, 25 Nov 2026).
-function MinutesDraftRoute(): React.ReactElement {
+export default function MinutesDraftRoute(): React.ReactElement {
   const { id, category } = useLocalSearchParams<{ id: string; category?: string }>()
   const router = useRouter()
   const { t } = useT()
@@ -133,22 +119,23 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
   // Restore pages that were waiting when the app last closed
   useEffect(() => {
     let live = true
-    SecureStore.getItemAsync(queueKey(activeProfile?.slug, reportId))
-      .then((raw) => {
+    loadPageQueue(activeProfile?.slug, reportId)
+      .then((saved) => {
         if (!live) return
-        const saved = raw ? (JSON.parse(raw) as Array<Omit<Pending, 'status' | 'key'>>) : []
-        if (saved.length) setQueue(saved.map((s) => ({ ...s, key: s.clientRef, status: 'waiting' })))
+        if (saved.length) setQueue((qs) => [...saved.map((s) => ({ ...s, key: s.clientRef, status: 'waiting' as const })), ...qs])
         setLoadedQueue(true)
       })
-      .catch(() => setLoadedQueue(true))
+      .catch(() => { if (live) setLoadedQueue(true) })
     return () => { live = false }
   }, [activeProfile?.slug, reportId])
 
   useEffect(() => {
     if (!loadedQueue) return
     const keep = queue.map(({ uri, clientRef, replacePageId }) => ({ uri, clientRef, replacePageId }))
-    const key = queueKey(activeProfile?.slug, reportId)
-    ;(keep.length ? SecureStore.setItemAsync(key, JSON.stringify(keep)) : SecureStore.deleteItemAsync(key)).catch(() => {})
+    savePageQueue(activeProfile?.slug, reportId, keep).catch(() => {})
+    const what = `pages:${reportId}`
+    setWorkBusy(what, queue.some((q) => q.status !== 'failed'))
+    return () => setWorkBusy(what, false)
   }, [queue, loadedQueue, activeProfile?.slug, reportId])
 
   // One page at a time, in order; a failed page waits for Retry and never
@@ -186,11 +173,15 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
 
   // Camera: one page at a time, straight back to the camera for the next
   const takePhoto = async (replacePageId?: number): Promise<void> => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync()
-    if (!perm.granted) return askSettings(t('mob.mmCameraOff'), t('mob.mmCameraOffBody'))
-    const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
-    if (shot.canceled || !shot.assets[0]) return
-    enqueue([await preparePage(shot.assets[0])], replacePageId)
+    try {
+      const uri = await takePagePhoto()
+      if (uri === 'denied') return askSettings(t('mob.mmCameraOff'), t('mob.mmCameraOffBody'))
+      if (!uri) return
+      enqueue([uri], replacePageId)
+    } catch {
+      toast.show('error', t('mob.mmPhotoFailed'))
+      return
+    }
     if (replacePageId) return
     Alert.alert(t('mob.mmPageAdded'), t('mob.mmNextPageQ'), [
       { text: t('mob.mmDone'), style: 'cancel' },
@@ -199,18 +190,12 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
   }
 
   const pickPhotos = async (replacePageId?: number): Promise<void> => {
-    const remaining = Math.max(1, (d?.max_pages ?? 40) - (d?.page_count ?? 0) - queue.length)
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: !replacePageId,
-      selectionLimit: replacePageId ? 1 : remaining,
-      orderedSelection: true,
-      quality: 1
-    })
-    if (res.canceled) return
-    const uris: string[] = []
-    for (const a of res.assets) uris.push(await preparePage(a))
-    enqueue(uris, replacePageId)
+    try {
+      const remaining = Math.max(1, (d?.max_pages ?? 40) - (d?.page_count ?? 0) - queue.length)
+      enqueue(await pickPagePhotos(replacePageId ? 1 : remaining), replacePageId)
+    } catch {
+      toast.show('error', t('mob.mmPhotoFailed'))
+    }
   }
 
   const act = async (label: string, fn: () => Promise<MinutesDraft | void>): Promise<void> => {
@@ -223,6 +208,25 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
     } finally {
       setBusy(null)
     }
+  }
+
+  // Before the error check: publishing ends the draft, so its refetch answers
+  // NO_DRAFT and would replace this screen
+  if (published) {
+    return (
+      <Screen>
+        <View style={{ alignItems: 'center', gap: spacing.md, paddingVertical: spacing.huge }}>
+          <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: p.successBg, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="checkmark" size={44} color={p.success} />
+          </View>
+          <MText size="title" weight="bold" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{isAgenda ? t('mob.agPublishedTitle') : t('mob.mmPublishedTitle', { n: published.version_no })}</MText>
+          <MText color={p.textMuted} style={{ textAlign: 'center' }}>{published.notified ? t('mob.mmPublishedNotified') : t('mob.mmPublishedQuiet')}</MText>
+        </View>
+        <Button label={isAgenda ? t('mob.agOpen') : t('mob.mmOpenReport')} onPress={() => router.replace(`/meeting-records/${reportId}`)} />
+        <View style={{ height: spacing.sm }} />
+        <Button label={t('mob.mmBackToList')} variant="secondary" onPress={() => router.dismissTo('/meeting-records')} />
+      </Screen>
+    )
   }
 
   if (draft.isPending) return <Screen><SkeletonCards cards={3} /></Screen>
@@ -239,23 +243,6 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
       )
     }
     return <Screen><ErrorView onRetry={() => void draft.refetch()} /></Screen>
-  }
-
-  if (published) {
-    return (
-      <Screen>
-        <View style={{ alignItems: 'center', gap: spacing.md, paddingVertical: spacing.huge }}>
-          <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: p.successBg, alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name="checkmark" size={44} color={p.success} />
-          </View>
-          <MText size="title" weight="bold" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{isAgenda ? t('mob.agPublishedTitle') : t('mob.mmPublishedTitle', { n: published.version_no })}</MText>
-          <MText color={p.textMuted} style={{ textAlign: 'center' }}>{published.notified ? t('mob.mmPublishedNotified') : t('mob.mmPublishedQuiet')}</MText>
-        </View>
-        <Button label={isAgenda ? t('mob.agOpen') : t('mob.mmOpenReport')} onPress={() => router.replace(`/meeting-records/${reportId}`)} />
-        <View style={{ height: spacing.sm }} />
-        <Button label={t('mob.mmBackToList')} variant="secondary" onPress={() => router.dismissTo('/meeting-records')} />
-      </Screen>
-    )
   }
 
   const uploading = queue.some((q) => q.status !== 'failed')
@@ -284,7 +271,12 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
       const r = await minutesApi.previewPdf(reportId)
       void draft.refetch()
       const url = absolute(r.pdf_url)
-      if (url) await WebBrowser.openBrowserAsync(url)
+      if (url) {
+        await openPdf(url, (open) => Alert.alert(t('mob.mmPdfReady'), undefined, [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('mob.mmPdfOpen'), onPress: open }
+        ]))
+      }
     } catch (err) {
       handleError(err, t('mob.mmPdfFailed'))
     } finally {
@@ -330,6 +322,7 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
         onPress: () => void act('discard', async () => {
           await minutesApi.discard(reportId)
           setQueue([])
+          await clearUnsent(activeProfile?.slug, reportId)
           void qc.invalidateQueries({ queryKey: minutesKeys.all })
           router.back()
         })
@@ -568,10 +561,4 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
       {page ? <PhotoViewer photos={[absolute(page.url) ?? '']} initialIndex={0} visible={zoom} onClose={() => setZoom(false)} /> : null}
     </Screen>
   )
-}
-
-// The Secretary's tools come to the iPhone website in phase W3
-// (docs/MEMBER-PWA-REQUIREMENTS.md §6); until then, a pointer
-export default function SecretaryRoute(): React.ReactElement {
-  return Platform.OS === 'web' ? <WebNotYet textKey="mob.secWebSoon" icon="create-outline" /> : <MinutesDraftRoute />
 }

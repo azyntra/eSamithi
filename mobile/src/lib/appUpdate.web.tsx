@@ -3,6 +3,7 @@ import { Text, View } from 'react-native'
 import { useT } from '../i18n'
 import { spacing, type as typeScale, usePalette } from '../theme'
 import { useType } from '../typography'
+import { isBusy } from './busy'
 import { Button } from '../ui'
 import { BottomSheet } from '../ui/v2'
 
@@ -31,11 +32,42 @@ function reloadInto(worker: ServiceWorker): void {
   setTimeout(go, 4000)
 }
 
+// Text the member typed that is still on the screen: reloading would lose it.
+// Text in a screen underneath (not visible) does not count for ever.
+const typed = new Set<HTMLInputElement | HTMLTextAreaElement>()
+
+function unsentText(): boolean {
+  for (const el of typed) {
+    if (!el.isConnected || el.value === '') typed.delete(el)
+    else if (el.getClientRects().length > 0) return true
+  }
+  return false
+}
+
 export function AppUpdatePrompt(): React.ReactElement | null {
   const { t } = useT()
   const p = usePalette()
   const ty = useType()
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null)
+  const [quiet, setQuiet] = useState(false)
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const onInput = (e: Event): void => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) typed.add(e.target)
+    }
+    document.addEventListener('input', onInput, true)
+    return () => document.removeEventListener('input', onInput, true)
+  }, [])
+
+  // WEB-UPD-2: wait for a recording, an upload or unsent text to finish
+  useEffect(() => {
+    if (!waiting) return
+    const check = (): void => setQuiet(!isBusy() && !unsentText())
+    check()
+    const timer = setInterval(check, 3000)
+    return () => clearInterval(timer)
+  }, [waiting])
 
   useEffect(() => {
     // Only a built site has a worker (local development has none)
@@ -63,7 +95,7 @@ export function AppUpdatePrompt(): React.ReactElement | null {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
 
-  if (!waiting) return null
+  if (!waiting || !quiet) return null
 
   return (
     <BottomSheet

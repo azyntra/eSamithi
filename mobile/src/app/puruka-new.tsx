@@ -3,7 +3,7 @@ import { Alert, Image, Pressable, Switch, Text, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as ImagePicker from 'expo-image-picker'
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
+import { shrinkPhoto } from '../lib/pagePhoto'
 import { useT } from '../i18n'
 import { radius, spacing, type as typeScale, usePalette } from '../theme'
 import { errorMessage } from '../api/client'
@@ -22,11 +22,7 @@ import { useType } from '../typography'
 const MAX_PHOTOS = 3
 
 // Resize/compress on-device so a photo costs ~200 KB on a village connection
-async function compressPhoto(uri: string): Promise<string> {
-  const rendered = await ImageManipulator.manipulate(uri).resize({ width: 1280 }).renderAsync()
-  const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.7 })
-  return saved.uri
-}
+const compressPhoto = (uri: string): Promise<string> => shrinkPhoto(uri, 1280, 0.7)
 
 // Doubles as the edit screen when opened with ?id= (photos are fixed after posting)
 export default function PurukaNewPost(): React.ReactElement {

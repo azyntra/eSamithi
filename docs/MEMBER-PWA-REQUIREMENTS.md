@@ -1,6 +1,6 @@
 # eSamithi — Member App for iPhone (installable PWA) Requirements and Plan
 
-**Status:** Draft for approval · **Date:** 29 November 2026
+**Status:** W1 live 1 Dec 2026 · W2 live 2 Dec 2026 · W3 built 2 Dec 2026, on the testbed first · **Date:** 29 November 2026, updated 2 December 2026
 **Owner:** Sachira · **Applies to:**
 - `mobile/` (the same Expo Router code base, exported for the web)
 - `server/` (member sign-in by cookie, web push, one audio format)
@@ -34,7 +34,7 @@ The plan exports the existing app for the web. Where a feature uses something on
 | P1 | Address | **`https://m.esamithi.com`**: a member-only site, separate from the office app at `app.esamithi.com` (its own cookies and storage). |
 | P2 | Staying signed in | **A secure HttpOnly cookie** set by the server. Page scripts can't read it, and it is not cleared by Safari's 7-day storage clean-up (§3). |
 | P3 | Delivery | **Three phases**, each shipped on its own: **W1** install, sign-in and every member feature; **W2** notifications; **W3** the Secretary's workflows on iPhone (§11). |
-| P4 | This step | This document and its PDF. Nothing is built yet. |
+| P4 | This step | This document and its PDF came first; building started on 1 Dec 2026. |
 
 ---
 
@@ -165,7 +165,7 @@ The server rules apply unchanged (`server/routes/memberAuth.routes.js`):
   The access token is still returned in the body and kept in memory only.
 * **WEB-AUTH-2:** `POST /member-auth/refresh` with `X-Client: web` and an empty body reads the cookie of the society named in `X-Samithi`. The token is kept and its expiry extended, as for the app (no rotation, `83dafa54`), and the cookie's `Max-Age` is renewed.
 * **WEB-AUTH-3:** `logout` revokes the token and clears that society's cookie.
-* **WEB-AUTH-4, CSRF:** cookie-mode requests must carry `X-Samithi` and an `Origin` that is the member site's own (`m.esamithi.com`, or the testbed host). Otherwise they get `403`. `SameSite=Strict` already stops other sites from sending the cookie; this is a second lock.
+* **WEB-AUTH-4, CSRF:** cookie-mode requests must carry `X-Samithi` and must not come from another site: the browser's `Sec-Fetch-Site: cross-site` gets `403`. The `X-Client` header itself forces a CORS check, and `SameSite=Strict` already stops other sites from sending the cookie.
 * **WEB-AUTH-5:** the Android app is unaffected: no `X-Client` header means the refresh token stays in the body, as today.
 
 ### 3.3 Client
@@ -239,7 +239,7 @@ Every screen is the Android screen, rendered by `react-native-web`. Required che
   - **In the Home Screen app:** a card on Home and a switch in Me read **Enable notifications**.
 * **WEB-PUSH-6:** permission is asked **only after the member taps Enable**. A refusal leaves the Notices tab exactly as it is and explains how to allow later: Settings → Notifications → eSamithi.
 * **WEB-PUSH-7, opening a notification:** the service worker focuses the open window, or opens one, at the screen from the existing push mapping in `(tabs)/_layout.tsx` (announcement → notice; minutes or agenda → record or comments). It passes `?sam=`, so the app switches society first if needed.
-* **WEB-PUSH-8:** a subscription belongs to the society that registered it. On switching society, the app registers for the new one too; sign-out removes it.
+* **WEB-PUSH-8:** a subscription belongs to the society that registered it. Each society has its own switch: members turn notifications on for each society they want. Sign-out removes that society's subscription.
 
 ---
 
@@ -266,6 +266,8 @@ The same screens as Android (`meeting-records/secretary`, `draft/[id]`), with:
 
 ---
 
+* **WEB-SEC-8, jumping to a time:** browsers record a "fragmented" MP4, in which Android's player cannot jump to a time. When an upload completes, the server rewrites it with one index at the front (`server/lib/mp4.js`). The sound is copied unchanged; a file that cannot be rewritten is kept as it arrived.
+
 ## 7. Installation, updates and reliability
 
 ### 7.1 Installing
@@ -277,7 +279,7 @@ The same screens as Android (`meeting-records/secretary`, `draft/[id]`), with:
 
   Once installed (`display-mode: standalone`), the sheet never shows again.
 * **WEB-INST-2:** Android Chrome is not prompted. A one-line link points to the Play Store app.
-* **WEB-INST-3, how members find it:** the office posts a notice with the link, and a QR poster for the meeting hall is generated from the office web (`m.esamithi.com` with the society code pre-filled: `/?code=SAM-4217`). Pre-filling skips the society-code step.
+* **WEB-INST-3, how members find it:** the office posts a notice with the link, and a QR poster for the meeting hall is generated from the office web (Reports → App usage → **iPhone poster**; `m.esamithi.com` with the society code pre-filled: `/?code=SAM-4217`). Pre-filling skips the society-code step.
 
 ### 7.2 Updates
 
@@ -298,7 +300,7 @@ Loading skeletons, ErrorView with Retry, and the StaleBanner work unchanged. The
 | W1 | Cookie mode for member sign-in, origin check | `routes/memberAuth.routes.js`, a small `lib/memberCookie.js` |
 | W1 | Sessions' `app_version` and platform for the web: `X-App-Platform: web`, so the office's App usage report shows iPhone (web) members | `middleware/memberAuth.js` (already stores platform) |
 | W2 | `member_web_push_subscriptions` (migration 025), subscribe/unsubscribe/key endpoints, `web-push` sender inside `lib/push.js` | `migrations/index.js`, `routes/me.routes.js`, `lib/push.js` |
-| W3 | Accept `audio/webm` | `lib/minutesMedia.js sniffAudio` |
+| W3 | Accept `audio/webm`; make browser recordings seekable; the App usage report counts iPhone notifications | `lib/minutesMedia.js sniffAudio`, `lib/mp4.js`, `routes/reports.routes.js` |
 
 There is no change to the business rules, permissions or data. iPhone members use the same tables, endpoints and checks as Android.
 

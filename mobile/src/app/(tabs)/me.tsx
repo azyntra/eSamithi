@@ -10,6 +10,7 @@ import { BIOMETRIC_KEY, useAuth } from '../../auth/AuthContext'
 import { SHOW_INSTALL_ITEM } from '../../lib/install'
 import { NotificationsRow } from '../../lib/webPushUi'
 import { useT } from '../../i18n'
+import { clearUnsent, countUnsent } from '../../lib/unsent'
 import { useProfile, useSocietyInfo } from '../../api/hooks'
 import { radius, spacing, type as typeScale, usePalette, useThemeMode, type ThemeMode } from '../../theme'
 import { interFamily, useType } from '../../typography'
@@ -108,10 +109,12 @@ export default function Me(): React.ReactElement {
     </Card>
   )
 
-  const confirmLogout = (): void => {
-    Alert.alert(t('sidebar.signOutConfirmTitle'), t('sidebar.signOutConfirmMsg'), [
+  const confirmLogout = async (): Promise<void> => {
+    // Website: pages or a recording not yet uploaded go with the sign-out
+    const unsent = await countUnsent(activeProfile?.slug)
+    Alert.alert(t('sidebar.signOutConfirmTitle'), unsent > 0 ? t('mob.signOutUnsent', { n: unsent }) : t('sidebar.signOutConfirmMsg'), [
       { text: t('common.cancel'), style: 'cancel' },
-      { text: t('sidebar.signOut'), style: 'destructive', onPress: () => { signOut() } }
+      { text: t('sidebar.signOut'), style: 'destructive', onPress: () => { void clearUnsent(activeProfile?.slug).then(signOut) } }
     ])
   }
 

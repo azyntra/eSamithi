@@ -344,21 +344,45 @@ export async function uploadRecording(
   onProgress: (sent: number, total: number) => void
 ): Promise<MinutesDraft> {
   const file = new File(uri)
-  const total = file.size ?? 0
+  const read = (offset: number, length: number): Uint8Array => {
+    const handle = file.open()
+    try {
+      handle.offset = offset
+      return handle.readBytes(length)
+    } finally {
+      handle.close()
+    }
+  }
+  return uploadInPieces(reportId, file.size ?? 0, read, uploadId, durationMs, onProgress)
+}
+
+// The same upload for a recording made in a browser (WEB-SEC-5)
+export async function uploadRecordingBlob(
+  reportId: number,
+  blob: Blob,
+  uploadId: string,
+  durationMs: number | null,
+  onProgress: (sent: number, total: number) => void
+): Promise<MinutesDraft> {
+  const read = async (offset: number, length: number): Promise<Uint8Array> => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer())
+  return uploadInPieces(reportId, blob.size, read, uploadId, durationMs, onProgress)
+}
+
+async function uploadInPieces(
+  reportId: number,
+  total: number,
+  read: (offset: number, length: number) => Uint8Array | Promise<Uint8Array>,
+  uploadId: string,
+  durationMs: number | null,
+  onProgress: (sent: number, total: number) => void
+): Promise<MinutesDraft> {
   if (!total) throw new Error('empty recording')
   const init = (await api.post<{ received_bytes: number }>(`${BASE}/${reportId}/draft/audio/uploads`, { upload_id: uploadId, total_bytes: total, duration_ms: durationMs })).data
   let offset = init.received_bytes
   onProgress(offset, total)
   let failures = 0
   while (offset < total) {
-    const handle = file.open()
-    let chunk: Uint8Array
-    try {
-      handle.offset = offset
-      chunk = handle.readBytes(Math.min(CHUNK, total - offset))
-    } finally {
-      handle.close()
-    }
+    const chunk = await read(offset, Math.min(CHUNK, total - offset))
     try {
       const r = await api.put<{ received_bytes: number }>(`${BASE}/${reportId}/draft/audio/uploads/${uploadId}`, chunk, {
         headers: { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${offset}-${offset + chunk.length - 1}/${total}` },

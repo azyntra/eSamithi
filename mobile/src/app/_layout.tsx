@@ -14,6 +14,7 @@ import { ToastProvider } from '../ui/toast'
 import { AppUpdatePrompt } from '../lib/appUpdate'
 import { InstallPrompt } from '../lib/install'
 import { AlertHost } from '../lib/alertHost'
+import '../lib/keyboard'
 import '../lib/queryFocus' // wires app-foreground → React Query refetch
 import '../lib/errorReporter' // global JS crash reports → /client-errors
 import { useReducedMotion } from '../motion'

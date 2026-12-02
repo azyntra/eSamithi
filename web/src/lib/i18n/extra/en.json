@@ -398,6 +398,8 @@
   "reports.appEnrolled": "Set up the app",
   "reports.appEnrolledHint": "{percent}% of {total} members",
   "reports.appHoursAgo": "{n} h ago",
+  "reports.appIphonePoster": "iPhone poster",
+  "reports.appIphonePosterFailed": "Could not make the poster",
   "reports.appJustNow": "Just now",
   "reports.appLastSeen": "Last used",
   "reports.appLive": "Live · refreshes every 30 seconds",

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { signIn as signInAs } from './helpers'
 
 // The iPhone member website end to end (docs/MEMBER-PWA-REQUIREMENTS.md §10.1).
 // The member's sign-in comes from the environment, so none is committed.
@@ -7,27 +8,7 @@ const CODE = process.env.E2E_MEMBER_CODE || ''
 const NIC = process.env.E2E_MEMBER_NIC || ''
 const PIN = process.env.E2E_MEMBER_PIN || ''
 
-const tap = async (page: Page, text: string) => {
-  await page.getByText(text, { exact: true }).last().click()
-}
-
-async function signIn(page: Page): Promise<void> {
-  await page.goto('./')
-  // A first visit in mobile Safari shows the install steps once
-  const ok = page.getByText('හරි', { exact: true }).or(page.getByText('OK', { exact: true }))
-  await page.getByText('EN', { exact: true }).first().waitFor()
-  if (await ok.count()) await ok.last().click()
-  await tap(page, 'EN')
-  await tap(page, 'Get Started')
-  await page.getByRole('textbox').first().fill(CODE)
-  await tap(page, 'Find samithi')
-  await tap(page, 'Continue')
-  await tap(page, 'I already have a PIN')
-  await page.getByRole('textbox').first().fill(NIC)
-  for (const d of PIN) await tap(page, d)
-  await tap(page, 'Log in')
-  await expect(page.getByText(/^Hello,/)).toBeVisible()
-}
+const signIn = (page: Page): Promise<void> => signInAs(page, CODE, NIC, PIN)
 
 async function scan(page: Page): Promise<string[]> {
   await page.waitForLoadState('networkidle').catch(() => undefined)

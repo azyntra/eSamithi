@@ -40,7 +40,8 @@ export function MinutesPlayer({ url, durationMs, seekToMs, onSeekHandled }: { ur
     if (status.error) setFailed(true)
   }, [status.error])
 
-  const total = status.duration > 0 ? status.duration : (durationMs ?? 0) / 1000
+  // A browser recording may not say how long it is
+  const total = status.duration > 0 && Number.isFinite(status.duration) ? status.duration : (durationMs ?? 0) / 1000
   const now = Math.min(status.currentTime, total || status.currentTime)
 
   const seek = useCallback((seconds: number) => {
