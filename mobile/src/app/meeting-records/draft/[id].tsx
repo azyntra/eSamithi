@@ -224,22 +224,8 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
     }
   }
 
-  if (draft.isPending) return <Screen><SkeletonCards cards={3} /></Screen>
-  if (draft.isError || !d) {
-    if (errorCode(draft.error) === 'NOT_SECRETARY') {
-      return <Screen><Callout icon="lock-closed-outline" tone="warning" text={t('mob.mmNotSecretary')} /></Screen>
-    }
-    if (errorCode(draft.error) === 'NO_DRAFT') {
-      return (
-        <Screen>
-          <Callout icon="checkmark-circle-outline" tone="brand" text={t('mob.mmNoDraft')} />
-          <Button label={t('mob.mmOpenReport')} variant="secondary" onPress={() => router.replace(`/meeting-records/${reportId}`)} />
-        </Screen>
-      )
-    }
-    return <Screen><ErrorView onRetry={() => void draft.refetch()} /></Screen>
-  }
-
+  // Before the error check: publishing ends the draft, so its refetch answers
+  // NO_DRAFT and would replace this screen
   if (published) {
     return (
       <Screen>
@@ -255,6 +241,22 @@ function MinutesDraftEditor({ reportId }: { reportId: number }): React.ReactElem
         <Button label={t('mob.mmBackToList')} variant="secondary" onPress={() => router.dismissTo('/meeting-records')} />
       </Screen>
     )
+  }
+
+  if (draft.isPending) return <Screen><SkeletonCards cards={3} /></Screen>
+  if (draft.isError || !d) {
+    if (errorCode(draft.error) === 'NOT_SECRETARY') {
+      return <Screen><Callout icon="lock-closed-outline" tone="warning" text={t('mob.mmNotSecretary')} /></Screen>
+    }
+    if (errorCode(draft.error) === 'NO_DRAFT') {
+      return (
+        <Screen>
+          <Callout icon="checkmark-circle-outline" tone="brand" text={t('mob.mmNoDraft')} />
+          <Button label={t('mob.mmOpenReport')} variant="secondary" onPress={() => router.replace(`/meeting-records/${reportId}`)} />
+        </Screen>
+      )
+    }
+    return <Screen><ErrorView onRetry={() => void draft.refetch()} /></Screen>
   }
 
   const uploading = queue.some((q) => q.status !== 'failed')
