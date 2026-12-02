@@ -69,7 +69,12 @@ test.describe('the Secretary', () => {
   test.skip(!CODE || !NIC || !PIN, 'set E2E_SECRETARY_CODE, E2E_SECRETARY_NIC and E2E_SECRETARY_PIN')
   // WebKit can't intercept requests of a page with a service worker
   test.use({ serviceWorkers: 'block' })
-  test.beforeEach(async ({ page }, info) => signInOnce(page, info.project.name, CODE, NIC, PIN))
+  test.beforeEach(async ({ page }, info) => {
+    // Before signing in: a skipped test must not use up the sign-in limit
+    test.skip(info.title.startsWith('recording') && info.project.name !== 'chrome-android', 'needs a fake microphone')
+    test.skip(info.title === 'publish' && !process.env.E2E_SECRETARY_PUBLISH, 'publishing notifies members')
+    await signInOnce(page, info.project.name, CODE, NIC, PIN)
+  })
 
   test('pages: photos, order and PDF; a failed page survives closing the site', async ({ page, context }) => {
     const id = await newMinutes(page)
@@ -108,8 +113,7 @@ test.describe('the Secretary', () => {
     await discard(page, new URL(page.url()).pathname.match(/draft\/(\d+)/)![1])
   })
 
-  test('recording: pause, stop, listen, upload', async ({ page }, info) => {
-    test.skip(info.project.name !== 'chrome-android', 'needs a fake microphone')
+  test('recording: pause, stop, listen, upload', async ({ page }) => {
     const id = await newMinutes(page)
     await choose(page, 'From gallery', ['Page A'])
     await expect(page.getByText('1 pages', { exact: true }).or(page.getByText('1 page', { exact: true })).first()).toBeVisible()
@@ -144,8 +148,7 @@ test.describe('the Secretary', () => {
     await discard(page, id)
   })
 
-  test('recording: cut off by a reload, the part so far is offered back', async ({ page }, info) => {
-    test.skip(info.project.name !== 'chrome-android', 'needs a fake microphone')
+  test('recording: cut off by a reload, the part so far is offered back', async ({ page }) => {
     const id = await newMinutes(page)
     await tap(page, 'Reading')
     await tap(page, 'Start recording')
@@ -160,8 +163,7 @@ test.describe('the Secretary', () => {
     await discard(page, id)
   })
 
-  test('recording: the microphone is taken away (a call), the part so far is kept', async ({ page }, info) => {
-    test.skip(info.project.name !== 'chrome-android', 'needs a fake microphone')
+  test('recording: the microphone is taken away (a call), the part so far is kept', async ({ page }) => {
     await page.addInitScript(() => {
       const md = navigator.mediaDevices
       const get = md.getUserMedia.bind(md)
@@ -192,7 +194,6 @@ test.describe('the Secretary', () => {
   })
 
   test('publish', async ({ page }) => {
-    test.skip(!process.env.E2E_SECRETARY_PUBLISH, 'publishing notifies members')
     await newMinutes(page)
     await choose(page, 'From gallery', ['Page A'])
     await expect(page.getByText(/^1 pages?$/).first()).toBeVisible()

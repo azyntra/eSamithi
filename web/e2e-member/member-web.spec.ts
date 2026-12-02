@@ -79,6 +79,7 @@ test.describe('member website', () => {
     const out = page.getByText('Sign out', { exact: true }).last()
     await out.scrollIntoViewIfNeeded()
     await out.click()
+    await page.getByText('Sign out?', { exact: true }).waitFor()
     await page.getByText('Sign out', { exact: true }).last().click() // the confirmation
     await expect(page.getByText('I already have a PIN', { exact: true })).toBeVisible()
     expect((await context.cookies()).filter((c) => /esm_m_/.test(c.name))).toEqual([])
