@@ -18,6 +18,7 @@ import { downloadCsv, toCsv } from '@/lib/format/csv'
 import { formatDate, formatTime } from '@/lib/format/dates'
 import { formatNumber } from '@/lib/format/currency'
 import { useT } from '@/lib/i18n'
+import { compareSocietyIds } from '@/lib/members'
 import { CreateEventDialog } from './components/CreateEventDialog'
 import { EventList } from './components/EventList'
 import { MobileStaffPanel } from './components/MobileStaffPanel'
@@ -25,6 +26,8 @@ import { RosterTable } from './components/RosterTable'
 import { ScanPanel } from './components/ScanPanel'
 import { useDeleteEvent, useEventDetail, useEvents, useMarkMember, useSetMode, useUnmarkMember } from './queries'
 import { turnoutPct, type AttendanceMode, type AttendanceRow, type EventDetail, type SocietyEvent } from './types'
+
+const bySocietyId = (rows: AttendanceRow[] = []) => [...rows].sort((a, b) => compareSocietyIds(a.society_id, b.society_id) || a.member_id - b.member_id)
 
 interface Props {
   eventId: number | null
@@ -63,8 +66,10 @@ export function AttendancePage({ eventId, view, search, create = false, onNaviga
   }, [eventId, firstId, onNavigate])
 
   const mode: AttendanceMode = detail.data?.event.attendance_mode === 'absent' ? 'absent' : 'present'
-  const present = detail.data?.present ?? []
-  const absent = detail.data?.absent ?? []
+  // The server sends marks newest first; the register and its export read in
+  // society ID order.
+  const present = useMemo(() => bySocietyId(detail.data?.present), [detail.data?.present])
+  const absent = useMemo(() => bySocietyId(detail.data?.absent), [detail.data?.absent])
   const total = present.length + absent.length
   const turnout = turnoutPct(present.length, total)
   const markedCount = mode === 'absent' ? absent.length : present.length
@@ -108,17 +113,16 @@ export function AttendancePage({ eventId, view, search, create = false, onNaviga
     }
   }
 
-  const exportRows = useMemo(() => rows, [rows])
   function exportCsv() {
     const ev = detail.data?.event
     if (!ev) return
     const sourceLabel = (s: AttendanceRow['source']) => (s === 'app' ? t('att.sourceMobile') : s === 'office' ? t('att.sourceOffice') : '')
     const csv = toCsv(
       [t('common.societyId'), t('members.fullName'), t('common.phone'), view === 'present' ? t('att.present') : t('att.absent'), t('att.time'), t('att.markedBy'), t('att.source')],
-      exportRows.map((r) => [r.society_id, r.full_name, r.phone ?? '', view === 'present' ? t('att.present') : t('att.absent'), r.marked_at ? formatTime(r.marked_at) : '', r.marked_by_name ?? '', sourceLabel(r.source)])
+      rows.map((r) => [r.society_id, r.full_name, r.phone ?? '', view === 'present' ? t('att.present') : t('att.absent'), r.marked_at ? formatTime(r.marked_at) : '', r.marked_by_name ?? '', sourceLabel(r.source)])
     )
     downloadCsv(`${ev.title.replace(/[^\w඀-෿-]+/g, '_')}-${String(ev.event_date).slice(0, 10)}-${view}.csv`, csv)
-    toast.success(t('att.exported', { count: exportRows.length }))
+    toast.success(t('att.exported', { count: rows.length }))
   }
 
   return (

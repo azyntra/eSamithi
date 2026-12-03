@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareMembers, fold, matchesMember, memberLabel, memberSublabel } from './members'
+import { compareMembers, compareSocietyIds, fold, matchesMember, memberLabel, memberSublabel } from './members'
 
 // Shaped like production: a member entered from paper with only an ID.
 const NAMELESS = { id: 33, society_id: '33', nic: null, full_name: null }
@@ -31,5 +31,14 @@ describe('members with missing fields', () => {
   it('sorts named members first, nameless ones after them by ID', () => {
     const rows = [NAMELESS, { id: 115, society_id: '115', full_name: null }, NAMED, { id: 2, society_id: '02', full_name: 'Bandara' }]
     expect(rows.sort(compareMembers).map((m) => m.society_id)).toEqual(['02', '01', '33', '115'])
+  })
+})
+
+describe('compareSocietyIds', () => {
+  it('sorts by number, not by letter', () => {
+    expect(['164', '51', '267', '2', '10', '074', '1'].sort(compareSocietyIds)).toEqual(['1', '2', '10', '51', '074', '164', '267'])
+  })
+  it('handles prefixed IDs and puts missing ones last', () => {
+    expect([null, 'PT-010', '', 'PT-002'].sort(compareSocietyIds)).toEqual(['PT-002', 'PT-010', null, ''])
   })
 })

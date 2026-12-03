@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { qk } from '@/lib/api/queryKeys'
+import { compareSocietyIds } from '@/lib/members'
 import { attendanceApi } from './api'
 import { presentDelta, type AttendanceMode, type AttendanceRow, type CreateEventPayload, type EventDetail, type SocietyEvent } from './types'
 
@@ -39,7 +40,7 @@ function moveRow(detail: EventDetail, memberId: number, marking: boolean, at: st
   if (!row) return detail
   const moved: AttendanceRow = { ...row, marked_at: marking ? at : null }
   const target = [...detail[to], moved]
-  if (!marking) target.sort((a, b) => String(a.society_id).localeCompare(String(b.society_id), undefined, { numeric: true }))
+  if (!marking) target.sort((a, b) => compareSocietyIds(a.society_id, b.society_id))
   return {
     ...detail,
     [from]: detail[from].filter((r) => r.member_id !== memberId),

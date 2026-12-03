@@ -34,11 +34,21 @@ export function matchesMember(m: MemberLike, query: string): boolean {
   return fold(m.full_name).includes(q) || fold(memberSublabel(m)).includes(q)
 }
 
+const idCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
+/** Society ID ascending by number (2 before 10, and 02 beside 2); members with no ID go last. */
+export function compareSocietyIds(a: string | null | undefined, b: string | null | undefined): number {
+  const x = (a ?? '').trim()
+  const y = (b ?? '').trim()
+  if (!x || !y) return x === y ? 0 : x ? -1 : 1
+  return idCollator.compare(x, y)
+}
+
 /** Sort key: named members alphabetically, nameless ones after them by ID. */
 export function compareMembers(a: MemberLike, b: MemberLike): number {
   const an = (a.full_name ?? '').trim()
   const bn = (b.full_name ?? '').trim()
   if (an && bn) return an.localeCompare(bn)
   if (an !== bn) return an ? -1 : 1
-  return String(a.society_id ?? '').localeCompare(String(b.society_id ?? ''), undefined, { numeric: true })
+  return compareSocietyIds(a.society_id, b.society_id)
 }
