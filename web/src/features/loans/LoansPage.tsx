@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { ColumnDef, SortingState } from '@tanstack/react-table'
-import { AlertTriangle, Eye, HandCoins, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, Download, Eye, HandCoins, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DataTable } from '@/components/DataTable'
@@ -16,7 +16,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useMigrationMode } from '@/features/settings/queries'
 import { errorMessage } from '@/lib/api/errors'
 import { formatCurrency } from '@/lib/format/currency'
-import { formatDate } from '@/lib/format/dates'
+import { downloadCsv, toCsv } from '@/lib/format/csv'
+import { formatDate, todayIso } from '@/lib/format/dates'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useT } from '@/lib/i18n'
 import { IssueLoanSheet } from './components/IssueLoanSheet'
@@ -24,8 +25,8 @@ import { LoanKindChooser, type LoanKind } from './components/LoanKindChooser'
 import { MigrateLoanSheet } from './components/MigrateLoanSheet'
 import { RepayLoanDialog } from './components/RepayLoanDialog'
 import { useDeleteLoan, useLoans } from './queries'
-import { balanceOf, isOpen, type Loan } from './types'
-import { memberLabel } from '@/lib/members'
+import { balanceOf, isOpen, loanCheckRows, staleEntrySince, type Loan } from './types'
+import { compareSocietyIds, memberLabel } from '@/lib/members'
 
 export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: string; dir: 'asc' | 'desc'; create?: boolean }) {
   const { t, lang } = useT()
@@ -52,6 +53,21 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
 
   const rows = useMemo(() => loans.data ?? [], [loans.data])
   const totalOwed = rows.filter(isOpen).reduce((s, l) => s + balanceOf(l), 0)
+  const staleSince = useMemo(() => staleEntrySince(rows, todayIso()), [rows])
+
+  function exportCsv() {
+    const csv = toCsv(
+      [
+        t('common.societyId'), t('members.fullName'), t('loans.issuedDate'), t('reports.principal'),
+        t('lpay.csvStartDate'), t('lpay.csvStartPrincipal'), t('lpay.csvStartInterest'), t('lpay.csvStartFine'),
+        t('lpay.csvPaidCount'), t('lpay.csvPaidTotal'), t('lpay.csvLastPayment'),
+        t('lpay.csvPrincipalNow'), t('lpay.csvInterestNow'), t('lpay.csvFineNow'), t('lpay.csvTotalNow'), t('common.status')
+      ],
+      loanCheckRows(rows, compareSocietyIds)
+    )
+    downloadCsv(`loans-${todayIso()}.csv`, csv)
+    toast.success(t('lpay.exported', { count: rows.length }))
+  }
 
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase()
@@ -214,11 +230,26 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         title={t('nav.loans')}
         description={t('loans.subtitle')}
         actions={
-          <Button onClick={() => setEntry('new')}>
-            <Plus /> {migration ? t('loans.addLoan') : t('loans.issueNew')}
-          </Button>
+          <>
+            <Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>
+              <Download /> {t('ledger.exportCsv')}
+            </Button>
+            <Button onClick={() => setEntry('new')}>
+              <Plus /> {migration ? t('loans.addLoan') : t('loans.issueNew')}
+            </Button>
+          </>
         }
       />
+
+      {staleSince && (
+        <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm" data-testid="stale-entry">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <div>
+            <div className="font-semibold text-foreground">{t('lpay.staleTitle', { date: formatDate(staleSince, lang) })}</div>
+            <div className="text-muted-foreground">{t('lpay.staleMsg')}</div>
+          </div>
+        </div>
+      )}
 
       <Card className="gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">

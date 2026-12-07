@@ -20,6 +20,15 @@ export interface Loan {
   member_society_id?: string | null
   disbursement_wallet_name?: string | null
   guarantor_count?: number
+  // Where the balance is worked out from (lib/loanAccrual.js on the server):
+  // the figures at opening_charge_date, then every payment entered since
+  opening_principal?: number | null
+  opening_interest?: number | null
+  opening_fines?: number | null
+  opening_charge_date?: string | null
+  payments_since_count?: number
+  payments_since_total?: number
+  last_payment_date?: string | null
 }
 
 export interface Guarantor {
@@ -37,6 +46,9 @@ export interface LoanPayment {
   interest_paid: number
   fines_paid: number
   bill_no?: string | null
+  amount?: number | null
+  /** 1 = already inside the starting figures: never re-split or undone */
+  in_opening?: number
   wallet_id: number | null
   income_ledger_id: number | null
 }
@@ -82,6 +94,56 @@ export interface RepayResult {
   success: boolean
   allocation: { fines_paid: number; interest_paid: number; principal_paid: number }
   status: LoanStatus
+  later_payments?: number
+}
+
+/** GET /loans/:id/preview — the balance on a date and how a payment would split */
+export interface RepayPreview {
+  date: string
+  before: { principal_owed: number; interest_owed: number; fines_owed: number }
+  allocation: { fines_paid: number; interest_paid: number; principal_paid: number }
+  later_payments: number
+  error: string | null
+}
+
+/** The treasurer's check list: one row per loan in society ID order — the
+ *  starting figures, what has been paid since, and the balance now. Money in
+ *  rupees with two decimals, so a spreadsheet reads it as numbers. */
+export function loanCheckRows(loans: Loan[], compareIds: (a?: string | null, b?: string | null) => number): (string | number)[][] {
+  const rs = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2))
+  return [...loans]
+    .sort((a, b) => compareIds(a.member_society_id, b.member_society_id) || a.date_issued.localeCompare(b.date_issued) || a.id - b.id)
+    .map((l) => [
+      l.member_society_id ?? '',
+      l.member_name ?? '',
+      String(l.date_issued).slice(0, 10),
+      rs(l.principal_amount),
+      l.opening_charge_date ?? '',
+      rs(l.opening_principal),
+      rs(l.opening_interest),
+      rs(l.opening_fines),
+      l.payments_since_count ?? 0,
+      rs(l.payments_since_total ?? 0),
+      l.last_payment_date ?? '',
+      rs(l.principal_owed),
+      rs(l.interest_owed),
+      rs(l.fines_owed),
+      rs(l.principal_owed + l.interest_owed + l.fines_owed),
+      l.status
+    ])
+}
+
+const DAY_MS = 86_400_000
+
+/** The newest payment date across all loans, when it is more than `days` old
+ *  while loans are still open — the sign that paper bills are not being
+ *  entered, and that the fines the system charges are not real. */
+export function staleEntrySince(loans: Loan[], today: string, days = 35): string | null {
+  if (!loans.some(isOpen)) return null
+  const latest = loans.reduce<string>((m, l) => (l.last_payment_date && l.last_payment_date > m ? l.last_payment_date : m), '')
+  if (!latest) return null
+  const age = (Date.parse(today) - Date.parse(latest.slice(0, 10))) / DAY_MS
+  return age > days ? latest.slice(0, 10) : null
 }
 
 export const isOpen = (l: Pick<Loan, 'status'>): boolean => l.status === 'Active' || l.status === 'Overdue'

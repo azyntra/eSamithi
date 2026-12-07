@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/lib/api/queryKeys'
 import { loansApi } from './api'
 import type { IssueLoanPayload, MigrateLoanPayload, RepayPayload } from './types'
@@ -37,6 +37,22 @@ export function useMigrateLoan() {
 export function useRepayLoan(id: number) {
   const invalidate = useInvalidateLoans()
   return useMutation({ mutationFn: (p: RepayPayload) => loansApi.repay(id, p), onSuccess: () => invalidate(id) })
+}
+// The balance on the chosen date and the split, from the server's own engine
+// (a backdated payment is split on that day's balance, not today's)
+export function useRepayPreview(id: number, date: string, amount: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['loan-preview', id, date, amount],
+    queryFn: () => loansApi.preview(id, date, amount),
+    enabled: enabled && id > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date),
+    staleTime: 10_000,
+    placeholderData: keepPreviousData,
+    retry: false
+  })
+}
+export function useUndoPayment(id: number) {
+  const invalidate = useInvalidateLoans()
+  return useMutation({ mutationFn: (paymentId: number) => loansApi.undoPayment(id, paymentId), onSuccess: () => invalidate(id) })
 }
 export function useDeleteLoan() {
   const qc = useQueryClient()

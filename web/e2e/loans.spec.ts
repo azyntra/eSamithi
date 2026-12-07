@@ -109,6 +109,15 @@ test.describe('loans', () => {
     await expect(statement.frameLocator('iframe').getByText(/Rs\. 6\.00/).first()).toBeVisible()
     await statement.getByRole('button', { name: 'Close', exact: true }).first().click()
 
+    // A payment entered by mistake can be undone; the loan is worked out again
+    await expect(page.getByTestId('starting-figures')).toBeVisible()
+    await page.getByRole('button', { name: /^undo payment/i }).first().click()
+    const undo = page.getByRole('alertdialog')
+    await expect(undo).toContainText(/Rs\. 4\.00/)
+    await undo.getByRole('button', { name: /undo payment/i }).click()
+    await expect(page.getByText(/payment undone/i)).toBeVisible()
+    await expect(page.getByText(/no repayments recorded/i)).toBeVisible()
+
     // Deleting reverses everything and needs the member ID typed
     await page.getByRole('button', { name: /delete loan permanently/i }).click()
     const confirm = page.getByRole('alertdialog')

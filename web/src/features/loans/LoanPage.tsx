@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { AlertTriangle, Archive, ArrowLeft, HandCoins, Printer, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowLeft, HandCoins, Printer, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
@@ -19,7 +19,7 @@ import { formatCurrency } from '@/lib/format/currency'
 import { formatDate } from '@/lib/format/dates'
 import { useT } from '@/lib/i18n'
 import { RepayLoanDialog } from './components/RepayLoanDialog'
-import { useDeleteLoan, useLoan } from './queries'
+import { useDeleteLoan, useLoan, useUndoPayment } from './queries'
 import { loanPaymentReceiptHtml, loanStatementHtml } from './receipts'
 import { balanceOf, isOpen, type LoanPayment } from './types'
 import { memberLabel } from '@/lib/members'
@@ -30,6 +30,8 @@ export function LoanPage({ loanId }: { loanId: number }) {
   const settings = useSettings()
   const loan = useLoan(loanId)
   const remove = useDeleteLoan()
+  const undo = useUndoPayment(loanId)
+  const [undoing, setUndoing] = useState<LoanPayment | null>(null)
   const [repaying, setRepaying] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [preview, setPreview] = useState<{ title: string; html: string } | null>(null)
@@ -168,6 +170,7 @@ export function LoanPage({ loanId }: { loanId: number }) {
                       <TableHead className="text-right">{t('reports.principal')}</TableHead>
                       <TableHead className="text-right">{t('common.total')}</TableHead>
                       <TableHead className="text-center">{t('lform.receipt')}</TableHead>
+                      <TableHead className="w-10"><span className="sr-only">{t('lpay.undo')}</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -189,17 +192,61 @@ export function LoanPage({ loanId }: { loanId: number }) {
                             <TooltipContent>{t('ledger.printReceipt')}</TooltipContent>
                           </Tooltip>
                         </TableCell>
+                        <TableCell className="text-center">
+                          {Number(p.in_opening) === 1 ? (
+                            <span className="sr-only">{t('lpay.inStartingFigures')}</span>
+                          ) : (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft hover:text-danger" aria-label={`${t('lpay.undo')}: ${formatDate(p.date, lang)}`} onClick={() => setUndoing(p)}>
+                                  <Undo2 />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>{t('lpay.undo')}</TooltipContent>
+                            </Tooltip>
+                          )}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               </div>
             )}
+            {l.opening_charge_date && (
+              <p className="mt-3 border-t border-border px-5 pt-3 text-xs text-muted-foreground" data-testid="starting-figures">
+                {t('lpay.startingFigures', {
+                  date: formatDate(l.opening_charge_date, lang),
+                  principal: formatCurrency(l.opening_principal ?? 0),
+                  interest: formatCurrency(l.opening_interest ?? 0),
+                  fine: formatCurrency(l.opening_fines ?? 0)
+                })}
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>
 
       <RepayLoanDialog loan={repaying ? l : null} onOpenChange={(o) => !o && setRepaying(false)} onRepaid={(r) => { if (r.allocation) void loan.refetch() }} />
+      <ConfirmDialog
+        open={undoing !== null}
+        onOpenChange={(o) => !o && setUndoing(null)}
+        danger
+        title={t('lpay.undoTitle')}
+        description={undoing ? t('lpay.undoMsg', { amount: formatCurrency(undoing.amount ?? undoing.fines_paid + undoing.interest_paid + undoing.principal_paid), date: formatDate(undoing.date, lang) }) : ''}
+        confirmLabel={t('lpay.undo')}
+        busy={undo.isPending}
+        onConfirm={async () => {
+          if (!undoing) return
+          try {
+            await undo.mutateAsync(undoing.id)
+            toast.success(t('lpay.undone'))
+            setUndoing(null)
+          } catch (e) {
+            toast.error(errorMessage(e))
+            setUndoing(null)
+          }
+        }}
+      />
       <PrintPreview open={preview !== null} onOpenChange={(o) => !o && setPreview(null)} title={preview?.title ?? ''} html={preview?.html ?? null} />
       <ConfirmDialog
         open={deleting}

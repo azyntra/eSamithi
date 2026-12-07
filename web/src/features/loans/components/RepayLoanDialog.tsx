@@ -10,17 +10,20 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { useWallets } from '@/features/wallet/queries'
 import { errorMessage } from '@/lib/api/errors'
 import { formatCurrency } from '@/lib/format/currency'
-import { todayIso } from '@/lib/format/dates'
+import { formatDate, todayIso } from '@/lib/format/dates'
+import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
-import { useRepayLoan } from '../queries'
+import { useRepayLoan, useRepayPreview } from '../queries'
 import { balanceOf, type Loan, type PaymentMethod, type RepayResult } from '../types'
 import { memberLabel } from '@/lib/members'
 
-// Repayments are applied fine → interest → principal. The preview shows the
-// officer that split before they commit (FR-6.4).
+// Repayments are applied fine → interest → principal on the balance of the
+// payment's own date. The server works that balance out (a paper bill entered
+// late is split as it would have been on the day) and the dialog shows it,
+// with the split, before the officer commits (FR-6.4).
 export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan | null; onOpenChange: (o: boolean) => void; onRepaid?: (r: RepayResult) => void }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const wallets = useWallets()
   const repay = useRepayLoan(loan?.id ?? 0)
   const activeWallets = useMemo(() => (wallets.data ?? []).filter((w) => Number(w.is_active) === 1), [wallets.data])
@@ -45,18 +48,27 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
     }
   }, [open])
 
-  const totalOwed = loan ? balanceOf(loan) : 0
   const cents = Math.max(0, rupeesToCents(amount))
-  const fines = loan ? Math.min(cents, loan.fines_owed) : 0
-  const interest = loan ? Math.min(cents - fines, loan.interest_owed) : 0
-  const principal = loan ? Math.min(cents - fines - interest, loan.principal_owed) : 0
+  const debouncedCents = useDebouncedValue(cents, 250)
+  const preview = useRepayPreview(loan?.id ?? 0, date, debouncedCents, open)
+  const p = preview.data && preview.data.date === date ? preview.data : null
+  // Until the server answers, today's figures (the same thing when the date is today)
+  const owed = p ? p.before : loan ? { fines_owed: loan.fines_owed, interest_owed: loan.interest_owed, principal_owed: loan.principal_owed } : { fines_owed: 0, interest_owed: 0, principal_owed: 0 }
+  const totalOwed = balanceOf(owed)
+  const fines = p && debouncedCents === cents ? p.allocation.fines_paid : Math.min(cents, owed.fines_owed)
+  const interest = p && debouncedCents === cents ? p.allocation.interest_paid : Math.min(cents - fines, owed.interest_owed)
+  const principal = p && debouncedCents === cents ? p.allocation.principal_paid : Math.min(cents - fines - interest, owed.principal_owed)
+  const dateError = preview.isError ? errorMessage(preview.error) : null
+  const serverError = p && debouncedCents === cents ? p.error : null
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!loan) return
     if (!walletId) return setError(t('lform.selectReceiveWallet'))
     if (cents <= 0) return setError(t('lform.repayGtZero'))
+    if (dateError) return setError(dateError)
     if (cents > totalOwed) return setError(t('lform.exceedsOutstanding', { total: formatCurrency(totalOwed) }))
+    if (serverError) return setError(serverError)
     try {
       const r = await repay.mutateAsync({ amount: cents, wallet_id: Number(walletId), payment_method: method, date, bill_no: billNo.trim() || null, notes: notes.trim() || null })
       toast.success(r.status === 'Paid' ? t('lform.fullySettled') : t('lform.repayRecorded'))
@@ -85,10 +97,14 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
             <DialogDescription>{loan ? memberLabel({ full_name: loan.member_name }, t('members.unnamed')) : ''}</DialogDescription>
           </DialogHeader>
 
-          <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
-            <Row label={t('lform.outstandingFine')} value={loan?.fines_owed ?? 0} tone />
-            <Row label={t('lform.outstandingInterest')} value={loan?.interest_owed ?? 0} tone />
-            <Row label={t('lform.remainingPrincipal')} value={loan?.principal_owed ?? 0} />
+          <div className="rounded-xl border border-border bg-muted/40 px-4 py-3" aria-busy={preview.isFetching || undefined} data-testid="repay-balance">
+            <div className="mb-1 flex items-center justify-between text-xs font-semibold text-primary">
+              <span>{t('lpay.balanceOn', { date: formatDate(date, lang) })}</span>
+              {preview.isFetching && <span className="font-normal text-muted-foreground">{t('lpay.checking')}</span>}
+            </div>
+            <Row label={t('lform.outstandingFine')} value={owed.fines_owed} tone />
+            <Row label={t('lform.outstandingInterest')} value={owed.interest_owed} tone />
+            <Row label={t('lform.remainingPrincipal')} value={owed.principal_owed} />
             <div className="mt-1 flex items-center justify-between border-t border-border pt-2 text-sm font-semibold">
               <span>{t('lform.totalOutstanding')}</span>
               <span className="tnum text-danger">{formatCurrency(totalOwed)}</span>
@@ -107,7 +123,8 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
               <Label htmlFor="repay-date">
                 {t('common.date')} <span className="text-danger">*</span>
               </Label>
-              <Input id="repay-date" type="date" max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
+              <Input id="repay-date" type="date" max={todayIso()} value={date} onChange={(e) => { setDate(e.target.value); setError(null) }} aria-invalid={dateError ? true : undefined} />
+              {dateError && <p className="text-xs font-medium text-danger">{dateError}</p>}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="repay-method">{t('lform.paymentMethod')}</Label>
@@ -139,6 +156,7 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
               <Row label={t('lform.appliedInterest')} value={interest} />
               <Row label={t('lform.appliedPrincipal')} value={principal} />
               <p className="mt-1 text-xs text-subtle-foreground">{t('lform.allocationNote')}</p>
+              {p && p.later_payments > 0 && <p className="mt-1 text-xs font-medium text-warning">{t('lpay.laterResplit', { count: p.later_payments })}</p>}
             </div>
           )}
 
@@ -163,7 +181,7 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={repay.isPending}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={repay.isPending} disabled={cents <= 0}>
+            <Button type="submit" loading={repay.isPending} disabled={cents <= 0 || Boolean(dateError)}>
               {t('loans.recordRepayment')}
             </Button>
           </DialogFooter>
