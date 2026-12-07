@@ -738,6 +738,49 @@ async function memberWebPush(pool) {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 }
 
+// 026 — loan starting figures (lib/loanAccrual.js). A loan's balance is
+// worked out from where it started plus the payments entered since, in date
+// order, so a paper bill entered late with its real date gives the figures it
+// would have given on the day. Every existing loan starts from its current
+// figures at its last charge; every payment already entered is part of that
+// starting point (in_opening = 1) and is never re-split. New payments keep
+// their amount, method and note so their split and income rows can be
+// rewritten when an earlier payment is added.
+async function loanOpening(pool) {
+  const colsOf = async (table) => {
+    const [rows] = await pool.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+      [table]
+    );
+    return new Set(rows.map((r) => r.COLUMN_NAME));
+  };
+  let cols = await colsOf('loans');
+  if (!cols.has('opening_principal')) await pool.query('ALTER TABLE loans ADD COLUMN opening_principal BIGINT NULL DEFAULT NULL');
+  if (!cols.has('opening_interest')) await pool.query('ALTER TABLE loans ADD COLUMN opening_interest BIGINT NULL DEFAULT NULL');
+  if (!cols.has('opening_fines')) await pool.query('ALTER TABLE loans ADD COLUMN opening_fines BIGINT NULL DEFAULT NULL');
+  if (!cols.has('opening_charge_date')) await pool.query('ALTER TABLE loans ADD COLUMN opening_charge_date DATE NULL DEFAULT NULL');
+
+  cols = await colsOf('loan_payments');
+  if (!cols.has('amount')) await pool.query('ALTER TABLE loan_payments ADD COLUMN amount BIGINT NULL DEFAULT NULL AFTER date');
+  if (!cols.has('in_opening')) await pool.query('ALTER TABLE loan_payments ADD COLUMN in_opening TINYINT NOT NULL DEFAULT 0');
+  if (!cols.has('payment_method')) await pool.query('ALTER TABLE loan_payments ADD COLUMN payment_method VARCHAR(30) NULL DEFAULT NULL');
+  if (!cols.has('notes')) await pool.query('ALTER TABLE loan_payments ADD COLUMN notes VARCHAR(255) NULL DEFAULT NULL');
+  if (!cols.has('fine_ledger_id')) {
+    await pool.query('ALTER TABLE loan_payments ADD COLUMN fine_ledger_id INT NULL DEFAULT NULL AFTER income_ledger_id');
+    await pool.query('ALTER TABLE loan_payments ADD CONSTRAINT fk_loan_payments_fine_ledger FOREIGN KEY (fine_ledger_id) REFERENCES income_ledger(id)');
+  }
+
+  await pool.query(
+    `UPDATE loans SET opening_principal = principal_owed, opening_interest = interest_owed, opening_fines = fines_owed,
+            opening_charge_date = COALESCE(last_accrual_date, date_issued)
+      WHERE opening_charge_date IS NULL`
+  );
+  await pool.query(
+    `UPDATE loan_payments SET in_opening = 1, amount = COALESCE(principal_paid, 0) + COALESCE(interest_paid, 0) + COALESCE(fines_paid, 0)
+      WHERE amount IS NULL`
+  );
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -761,5 +804,6 @@ module.exports = [
   { id: '022_announcement_minutes', up: announcementMinutes },
   { id: '023_member_sessions_year', up: memberSessionsYear },
   { id: '024_meeting_agendas', up: meetingAgendas },
-  { id: '025_member_web_push', up: memberWebPush }
+  { id: '025_member_web_push', up: memberWebPush },
+  { id: '026_loan_opening', up: loanOpening }
 ];

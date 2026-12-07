@@ -3,17 +3,10 @@ const { getPool } = require('../db');
 const { authMiddleware } = require('../middleware/auth');
 const { getSetting, isMigrationMode } = require('../lib/settings');
 // Accrual engine lives in lib/ so the member app's /me routes share it
-const { accrueLoan, getRates } = require('../lib/loanAccrual');
+const { syncLoan, previewPayment, getRates, loadLoan } = require('../lib/loanAccrual');
+const { societyToday } = require('../lib/attendance');
 const router = express.Router();
 router.use(authMiddleware);
-
-async function getIncomeTypeIdByCode(conn, code) {
-  const [rows] = await conn.query('SELECT id FROM income_types WHERE code = ? LIMIT 1', [code]);
-  if (rows.length === 0) {
-    throw Object.assign(new Error(`System income type "${code}" is missing. Run migration 003 to seed it.`), { statusCode: 500 });
-  }
-  return rows[0].id;
-}
 
 // GET /api/v1/loans — accrues pending interest/fines, then lists the portfolio
 router.get('/', async (_req, res, next) => {
@@ -24,15 +17,21 @@ router.get('/', async (_req, res, next) => {
 
     const [activeLoans] = await conn.query("SELECT id FROM loans WHERE status IN ('Active', 'Overdue')");
     for (const l of activeLoans) {
-      await accrueLoan(conn, l.id, interestRate, fineRate);
+      await syncLoan(conn, l.id, { interestRate, fineRate });
     }
     await conn.commit();
 
+    // Starting figures and what has been paid since go with each row, for the
+    // treasurer's check list (Export CSV) and the "no payments entered" warning
     const [rows] = await conn.query(`
       SELECT l.*, m.full_name as member_name, m.nic as member_nic,
              m.society_id as member_society_id,
              w.name as disbursement_wallet_name,
-             (SELECT COUNT(*) FROM loan_guarantors WHERE loan_id = l.id) as guarantor_count
+             DATE_FORMAT(l.opening_charge_date, '%Y-%m-%d') as opening_charge_date,
+             (SELECT COUNT(*) FROM loan_guarantors WHERE loan_id = l.id) as guarantor_count,
+             (SELECT COUNT(*) FROM loan_payments WHERE loan_id = l.id AND in_opening = 0) as payments_since_count,
+             (SELECT COALESCE(SUM(amount), 0) FROM loan_payments WHERE loan_id = l.id AND in_opening = 0) as payments_since_total,
+             (SELECT DATE_FORMAT(MAX(date), '%Y-%m-%d') FROM loan_payments WHERE loan_id = l.id) as last_payment_date
       FROM loans l
       JOIN members m ON l.member_id = m.id
       LEFT JOIN wallets w ON l.disbursement_wallet_id = w.id
@@ -45,7 +44,12 @@ router.get('/', async (_req, res, next) => {
       interest_owed: Number(r.interest_owed),
       fines_owed: Number(r.fines_owed),
       is_migrated: Number(r.is_migrated),
-      guarantor_count: Number(r.guarantor_count)
+      guarantor_count: Number(r.guarantor_count),
+      opening_principal: r.opening_principal == null ? null : Number(r.opening_principal),
+      opening_interest: r.opening_interest == null ? null : Number(r.opening_interest),
+      opening_fines: r.opening_fines == null ? null : Number(r.opening_fines),
+      payments_since_count: Number(r.payments_since_count),
+      payments_since_total: Number(r.payments_since_total)
     })));
   } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
 });
@@ -114,9 +118,10 @@ router.post('/', async (req, res, next) => {
     // accrual_day pins the monthly charge to the issue day-of-month so it never
     // drifts through short months (see migration 012).
     const [result] = await conn.query(
-      `INSERT INTO loans (member_id, principal_amount, principal_owed, interest_owed, fines_owed, purpose, date_issued, status, is_migrated, last_accrual_date, accrual_day, disbursement_wallet_id)
-       VALUES (?, ?, ?, 0, 0, ?, ?, 'Active', 0, ?, DAY(?), ?)`,
-      [d.member_id, d.principal_amount, d.principal_amount, d.purpose || null, d.date_issued, d.date_issued, d.date_issued, d.disbursement_wallet_id]
+      `INSERT INTO loans (member_id, principal_amount, principal_owed, interest_owed, fines_owed, purpose, date_issued, status, is_migrated, last_accrual_date, accrual_day, disbursement_wallet_id,
+                          opening_principal, opening_interest, opening_fines, opening_charge_date)
+       VALUES (?, ?, ?, 0, 0, ?, ?, 'Active', 0, ?, DAY(?), ?, ?, 0, 0, ?)`,
+      [d.member_id, d.principal_amount, d.principal_amount, d.purpose || null, d.date_issued, d.date_issued, d.date_issued, d.disbursement_wallet_id, d.principal_amount, d.date_issued]
     );
     const loanId = result.insertId;
 
@@ -211,8 +216,9 @@ router.post('/migrate', async (req, res, next) => {
     const status = d.status === 'Defaulted' ? 'Defaulted' : finesOwed > 0 ? 'Overdue' : 'Active';
 
     const [result] = await conn.query(
-      `INSERT INTO loans (member_id, principal_amount, principal_owed, interest_owed, fines_owed, purpose, date_issued, status, is_migrated, last_accrual_date, accrual_day, disbursement_wallet_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, DAY(?), NULL)`,
+      `INSERT INTO loans (member_id, principal_amount, principal_owed, interest_owed, fines_owed, purpose, date_issued, status, is_migrated, last_accrual_date, accrual_day, disbursement_wallet_id,
+                          opening_principal, opening_interest, opening_fines, opening_charge_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, DAY(?), NULL, ?, ?, ?, ?)`,
       [
         d.member_id,
         principalAmount,
@@ -223,6 +229,10 @@ router.post('/migrate', async (req, res, next) => {
         issued,
         status,
         asOf,
+        asOf,
+        principalOwed,
+        interestOwed,
+        finesOwed,
         asOf
       ]
     );
@@ -237,97 +247,159 @@ router.post('/migrate', async (req, res, next) => {
   } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
 });
 
-// POST /api/v1/loans/:id/repay — repayment waterfall: fines → interest → principal.
-// Interest & fine portions auto-generate Income Ledger entries; principal never does.
+const fail = (statusCode, message, code) => Object.assign(new Error(message), { statusCode, code });
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(String(v)));
+const rupees = (cents) => `Rs. ${(cents / 100).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// The date rules for a payment: a real date, not in the future, not before
+// the loan was issued, and not before the loan's starting figures (payments
+// before then are already inside them).
+function checkPaymentDate(loan, date, today) {
+  if (!isDate(date)) throw fail(400, 'A valid payment date is required', 'BAD_DATE');
+  if (date > today) throw fail(400, 'The payment date cannot be in the future', 'FUTURE_DATE');
+  if (date < loan.date_issued) throw fail(400, 'The payment date cannot be before the loan was issued', 'BEFORE_ISSUE');
+  const start = loan.opening_charge_date || loan.last_accrual_date;
+  if (start && date < start) {
+    throw fail(400, `Payments dated before ${start} are already part of this loan's starting figures`, 'BEFORE_OPENING');
+  }
+}
+
+function overpayError(overpaid) {
+  const first = overpaid[0];
+  if (first.id === 'new') {
+    return fail(400, `Payment exceeds the balance owed on ${first.date} (${rupees(first.owed)})`, 'OVERPAY');
+  }
+  return fail(400, `This payment would make the later payment of ${first.date} more than was owed then. Check the dates and amounts.`, 'OVERPAY_LATER');
+}
+
+// GET /api/v1/loans/:id/preview?date=&amount= — the balance on that date and
+// how a payment would be split, before anything is recorded. A GET, so a
+// view-only login can see it too; it writes nothing.
+router.get('/:id(\\d+)/preview', async (req, res, next) => {
+  try {
+    const pool = getPool();
+    const loanId = parseInt(req.params.id);
+    const date = String(req.query.date || '');
+    const amount = Math.max(0, Math.round(Number(req.query.amount) || 0));
+    const today = societyToday();
+    const loan = await loadLoan(pool, loanId, { lock: false });
+    if (!loan) throw fail(404, 'Loan not found');
+    checkPaymentDate(loan, date, today);
+    const rates = await getRates(pool);
+    const p = await previewPayment(pool, loanId, { date, amount }, rates, { today });
+    const before = p.split.before;
+    res.json({
+      date,
+      before: { principal_owed: before.principal, interest_owed: before.interest, fines_owed: before.fines },
+      allocation: { fines_paid: p.split.fines, interest_paid: p.split.interest, principal_paid: p.split.principal },
+      later_payments: p.later,
+      error: p.overpaid.length > 0 ? overpayError(p.overpaid).message : null
+    });
+  } catch (err) { next(err); }
+});
+
+// POST /api/v1/loans/:id/repay — record a payment on its real date.
+// The loan is worked out again from its starting figures with this payment in
+// date order (lib/loanAccrual.js): fines → interest → principal on the balance
+// of that day. Interest and fine portions become Income rows; principal never
+// does. The whole amount goes into the chosen wallet.
 router.post('/:id/repay', async (req, res, next) => {
   const conn = await getPool().getConnection();
   try {
     await conn.beginTransaction();
     const loanId = parseInt(req.params.id);
-    const { amount, wallet_id, payment_method, date, notes } = req.body;
+    const { amount, wallet_id, payment_method, notes } = req.body;
     // Receipt-book number from the paper bill the officer just wrote (optional)
     const billNo = String(req.body.bill_no ?? '').trim().slice(0, 50) || null;
+    const today = societyToday();
+    const date = req.body.date ? String(req.body.date).slice(0, 10) : today;
 
-    if (!amount || Number(amount) <= 0) throw Object.assign(new Error('Repayment amount must be greater than zero'), { statusCode: 400 });
-    if (!wallet_id) throw Object.assign(new Error('A wallet must be selected to receive the repayment'), { statusCode: 400 });
+    if (!amount || Number(amount) <= 0) throw fail(400, 'Repayment amount must be greater than zero');
+    if (!wallet_id) throw fail(400, 'A wallet must be selected to receive the repayment');
 
     const [walletRows] = await conn.query('SELECT id, is_active FROM wallets WHERE id = ?', [wallet_id]);
-    if (walletRows.length === 0) throw Object.assign(new Error('Wallet not found'), { statusCode: 404 });
-    if (!Number(walletRows[0].is_active)) throw Object.assign(new Error('Cannot receive payments into an inactive wallet'), { statusCode: 400 });
+    if (walletRows.length === 0) throw fail(404, 'Wallet not found');
+    if (!Number(walletRows[0].is_active)) throw fail(400, 'Cannot receive payments into an inactive wallet');
 
-    // Bring the loan fully up to date before applying the payment
-    const { interestRate, fineRate } = await getRates(conn);
-    const loan = await accrueLoan(conn, loanId, interestRate, fineRate);
-    if (!loan) throw Object.assign(new Error('Loan not found'), { statusCode: 404 });
+    // Bring the loan up to date (and lock it) before anything else
+    const rates = await getRates(conn);
+    const loan = await syncLoan(conn, loanId, rates, { today });
+    if (!loan) throw fail(404, 'Loan not found');
     if (loan.status !== 'Active' && loan.status !== 'Overdue') {
-      throw Object.assign(new Error(`Cannot record a repayment on a ${loan.status} loan`), { statusCode: 400 });
+      throw fail(400, `Cannot record a repayment on a ${loan.status} loan`);
+    }
+    checkPaymentDate(loan, date, today);
+
+    // The same bill entered twice is the likeliest mistake when a pile of
+    // paper bills is caught up on: one bill number, one payment per loan
+    if (billNo) {
+      const [[dup]] = await conn.query(
+        "SELECT DATE_FORMAT(date, '%Y-%m-%d') AS date FROM loan_payments WHERE loan_id = ? AND bill_no = ? LIMIT 1",
+        [loanId, billNo]
+      );
+      if (dup) throw fail(409, `Bill No ${billNo} is already recorded for this loan (dated ${dup.date})`, 'DUPLICATE_BILL');
     }
 
-    const totalOwed = loan.principal_owed + loan.interest_owed + loan.fines_owed;
     const payment = Math.round(Number(amount));
-    if (payment > totalOwed) {
-      throw Object.assign(new Error(`Payment exceeds the total outstanding balance (${totalOwed / 100})`), { statusCode: 400 });
-    }
+    const check = await previewPayment(conn, loanId, { date, amount: payment }, rates, { today });
+    if (check.overpaid.length > 0) throw overpayError(check.overpaid);
 
-    // Waterfall allocation
-    let remaining = payment;
-    const finesPaid = Math.min(remaining, loan.fines_owed);
-    remaining -= finesPaid;
-    const interestPaid = Math.min(remaining, loan.interest_owed);
-    remaining -= interestPaid;
-    const principalPaid = Math.min(remaining, loan.principal_owed);
-
-    const newPrincipal = loan.principal_owed - principalPaid;
-    const newInterest = loan.interest_owed - interestPaid;
-    const newFines = loan.fines_owed - finesPaid;
-    const newStatus = (newPrincipal === 0 && newInterest === 0 && newFines === 0)
-      ? 'Paid'
-      : (newFines > 0 ? 'Overdue' : 'Active');
-
-    await conn.query(
-      'UPDATE loans SET principal_owed = ?, interest_owed = ?, fines_owed = ?, status = ? WHERE id = ?',
-      [newPrincipal, newInterest, newFines, newStatus, loanId]
-    );
-
-    const [memberRows] = await conn.query('SELECT member_id FROM loans WHERE id = ?', [loanId]);
-    const memberId = memberRows[0].member_id;
-    const paymentDate = date || new Date().toISOString().split('T')[0];
-
-    // Auto-generated income entries — interest and fines only, never principal
-    let interestLedgerId = null;
-    if (interestPaid > 0) {
-      const typeId = await getIncomeTypeIdByCode(conn, 'loan_interest');
-      const [r] = await conn.query(
-        `INSERT INTO income_ledger (date, payer_type, member_id, income_type_id, amount, interest_part, payment_method, wallet_id, loan_id, notes, status)
-         VALUES (?, 'Member', ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`,
-        [paymentDate, memberId, typeId, interestPaid, interestPaid, payment_method || 'Cash', wallet_id, loanId, notes || (billNo ? `Loan interest payment · Bill No ${billNo}` : 'Loan interest payment')]
-      );
-      interestLedgerId = r.insertId;
-    }
-    if (finesPaid > 0) {
-      const typeId = await getIncomeTypeIdByCode(conn, 'loan_fine');
-      await conn.query(
-        `INSERT INTO income_ledger (date, payer_type, member_id, income_type_id, amount, payment_method, wallet_id, loan_id, notes, status)
-         VALUES (?, 'Member', ?, ?, ?, ?, ?, ?, ?, 'Active')`,
-        [paymentDate, memberId, typeId, finesPaid, payment_method || 'Cash', wallet_id, loanId, notes || (billNo ? `Loan late-payment fine · Bill No ${billNo}` : 'Loan late-payment fine')]
-      );
-    }
-
-    await conn.query(
-      `INSERT INTO loan_payments (loan_id, date, principal_paid, interest_paid, fines_paid, bill_no, wallet_id, income_ledger_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [loanId, paymentDate, principalPaid, interestPaid, finesPaid, billNo, wallet_id, interestLedgerId]
+    const [ins] = await conn.query(
+      `INSERT INTO loan_payments (loan_id, date, amount, principal_paid, interest_paid, fines_paid, bill_no, wallet_id, payment_method, notes, in_opening)
+       VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?, 0)`,
+      [loanId, date, payment, billNo, wallet_id, payment_method || 'Cash', notes ? String(notes).slice(0, 255) : null]
     );
 
     // The full payment (principal included) lands in the wallet as cash
     await conn.query('UPDATE wallets SET balance = balance + ? WHERE id = ?', [payment, wallet_id]);
 
+    // Splits and income rows for this payment and any later one it moves
+    const after = await syncLoan(conn, loanId, rates, { today });
+    const [[row]] = await conn.query('SELECT principal_paid, interest_paid, fines_paid FROM loan_payments WHERE id = ?', [ins.insertId]);
+
     await conn.commit();
     res.json({
       success: true,
-      allocation: { fines_paid: finesPaid, interest_paid: interestPaid, principal_paid: principalPaid },
-      status: newStatus
+      id: ins.insertId,
+      allocation: { fines_paid: Number(row.fines_paid), interest_paid: Number(row.interest_paid), principal_paid: Number(row.principal_paid) },
+      status: after.status,
+      later_payments: check.later
     });
+  } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
+});
+
+// DELETE /api/v1/loans/:id/payments/:paymentId — undo a payment entered by
+// mistake. Its income rows go, the wallet gives the cash back, and the loan
+// (and any later payment's split) is worked out again. Payments inside the
+// starting figures cannot be undone here.
+router.delete('/:id(\\d+)/payments/:paymentId(\\d+)', async (req, res, next) => {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const loanId = parseInt(req.params.id);
+    const paymentId = parseInt(req.params.paymentId);
+    const loan = await loadLoan(conn, loanId);
+    if (!loan) throw fail(404, 'Loan not found');
+    if (loan.status === 'Defaulted') throw fail(400, 'Cannot change payments on a Defaulted loan');
+
+    const [[pay]] = await conn.query(
+      'SELECT id, amount, wallet_id, in_opening, income_ledger_id, fine_ledger_id FROM loan_payments WHERE id = ? AND loan_id = ? FOR UPDATE',
+      [paymentId, loanId]
+    );
+    if (!pay) throw fail(404, 'Payment not found');
+    if (Number(pay.in_opening)) {
+      throw fail(400, "This payment is part of the loan's starting figures and cannot be undone", 'IN_OPENING');
+    }
+
+    await conn.query('UPDATE loan_payments SET income_ledger_id = NULL, fine_ledger_id = NULL WHERE id = ?', [paymentId]);
+    const ledgerIds = [pay.income_ledger_id, pay.fine_ledger_id].filter(Boolean);
+    if (ledgerIds.length) await conn.query('DELETE FROM income_ledger WHERE id IN (?)', [ledgerIds]);
+    await conn.query('DELETE FROM loan_payments WHERE id = ?', [paymentId]);
+    if (pay.wallet_id) await conn.query('UPDATE wallets SET balance = balance - ? WHERE id = ?', [Number(pay.amount), pay.wallet_id]);
+
+    const after = await syncLoan(conn, loanId, await getRates(conn));
+    await conn.commit();
+    res.json({ success: true, status: after.status });
   } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
 });
 
@@ -339,12 +411,12 @@ router.get('/:id(\\d+)', async (req, res, next) => {
 
     // Bring accruals up to date so the detail view always shows current figures
     await conn.beginTransaction();
-    const { interestRate, fineRate } = await getRates(conn);
-    await accrueLoan(conn, id, interestRate, fineRate);
+    await syncLoan(conn, id, await getRates(conn));
     await conn.commit();
 
     const [loanRows] = await conn.query(`
-      SELECT l.*, m.full_name as member_name, m.nic as member_nic, m.phone as member_phone,
+      SELECT l.*, DATE_FORMAT(l.opening_charge_date, '%Y-%m-%d') as opening_charge_date,
+             m.full_name as member_name, m.nic as member_nic, m.phone as member_phone,
              m.society_id as member_society_id, w.name as disbursement_wallet_name
       FROM loans l
       JOIN members m ON l.member_id = m.id
@@ -360,7 +432,7 @@ router.get('/:id(\\d+)', async (req, res, next) => {
     `, [id]);
 
     const [payments] = await conn.query(
-      'SELECT * FROM loan_payments WHERE loan_id = ? ORDER BY date DESC, id DESC',
+      "SELECT *, DATE_FORMAT(date, '%Y-%m-%d') as date FROM loan_payments WHERE loan_id = ? ORDER BY date DESC, id DESC",
       [id]
     );
 
@@ -372,9 +444,14 @@ router.get('/:id(\\d+)', async (req, res, next) => {
       interest_owed: Number(l.interest_owed),
       fines_owed: Number(l.fines_owed),
       is_migrated: Number(l.is_migrated),
+      opening_principal: l.opening_principal == null ? null : Number(l.opening_principal),
+      opening_interest: l.opening_interest == null ? null : Number(l.opening_interest),
+      opening_fines: l.opening_fines == null ? null : Number(l.opening_fines),
       guarantors,
       payments: payments.map(p => ({
         ...p,
+        amount: p.amount == null ? null : Number(p.amount),
+        in_opening: Number(p.in_opening),
         principal_paid: Number(p.principal_paid),
         interest_paid: Number(p.interest_paid),
         fines_paid: Number(p.fines_paid)
@@ -439,7 +516,7 @@ router.delete('/:id', async (req, res, next) => {
     }
 
     // loan_payments references income_ledger (income_ledger_id FK) — delete it first
-    await conn.query('DELETE FROM loan_payments WHERE loan_id = ?', [id]);
+    await conn.query('DELETE FROM loan_payments WHERE loan_id = ?', [id]);  // drops both ledger links
     await conn.query('DELETE FROM income_ledger WHERE loan_id = ?', [id]);
 
     // Return the disbursed principal to the wallet it was paid out from

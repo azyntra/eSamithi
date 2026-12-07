@@ -1,33 +1,37 @@
 const { getSetting } = require('./settings');
+const { societyToday } = require('./attendance');
 
-// Monthly loan accrual engine — shared by the staff loan routes and the
-// member app's /me routes so both always see identical, up-to-date figures.
-// (Extracted verbatim from routes/loans.routes.js for the member app.)
+// The loan engine, shared by the staff loan routes and the member app's /me
+// routes so both always see identical, up-to-date figures.
+//
+// A loan's balance is not a running total that each request pushes forward.
+// It is worked out from the loan's *starting figures* (opening_principal,
+// opening_interest, opening_fines, as they stood on opening_charge_date) and
+// every payment entered since, taken in date order:
+//
+//   - each month, on the loan's charge day, the interest still unpaid is fined
+//     (late_fine_rate %), then the month's interest is added on the principal
+//     still owed (monthly_interest_rate %);
+//   - a payment pays fines, then interest, then principal, using the balance
+//     on the payment's own date. A payment dated on the charge day counts as
+//     on time: it is applied before that day's charge.
+//
+// So a paper bill entered weeks late, with its real date, gives exactly the
+// figures it would have given on the day. The stored principal_owed,
+// interest_owed and fines_owed are a cache of the result up to today, and each
+// payment's split (and the income rows it spawns) is rewritten whenever an
+// earlier payment changes it.
+//
+// Payments that were already part of the starting figures (in_opening = 1)
+// are history: they are never replayed, re-split or undone.
 
-// ── Date helpers (pure calendar math, no timezone drift) ─────────
+// ── Date helpers (pure calendar math on 'YYYY-MM-DD' strings) ────
 function daysInMonth(year, month) {
   return new Date(year, month, 0).getDate(); // month is 1-based
 }
 
-// Advance one month, placing the date on `anchorDay` (the loan's real charge
-// day) clamped to the month's length. Clamping from the *anchor* rather than
-// from the previous cursor is what stops the drift: a loan charged on the 31st
-// used to become the 28th after February and stay there forever, walking the
-// charge date away from the borrower's passbook.
-function addOneMonth({ y, m }, anchorDay) {
-  let year = y, month = m + 1;
-  if (month > 12) { month = 1; year++; }
-  return { y: year, m: month, d: Math.min(anchorDay, daysInMonth(year, month)) };
-}
-
-function dateLte(a, b) {
-  if (a.y !== b.y) return a.y < b.y;
-  if (a.m !== b.m) return a.m < b.m;
-  return a.d <= b.d;
-}
-
 function parseDateStr(str) {
-  const [y, m, d] = str.split('-').map(Number);
+  const [y, m, d] = String(str).slice(0, 10).split('-').map(Number);
   return { y, m, d };
 }
 
@@ -35,73 +39,246 @@ function toDateStr({ y, m, d }) {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-function todayParts() {
-  const now = new Date();
-  return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
+// Move `months` months (may be negative), landing on `anchorDay` clamped to
+// the month's length. Clamping from the anchor rather than from the previous
+// date stops the drift: a loan charged on the 31st stays on the 31st (or the
+// month's last day), instead of sliding to the 28th after February for good.
+function shiftMonths(dateStr, months, anchorDay) {
+  const { y, m } = parseDateStr(dateStr);
+  const index = y * 12 + (m - 1) + months;
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  return toDateStr({ y: year, m: month, d: Math.min(anchorDay, daysInMonth(year, month)) });
 }
 
-// ── Monthly accrual engine ───────────────────────────────────────
-// For every full month elapsed since last_accrual_date:
-//   1. Fine the unpaid interest carried from the previous month (late_fine_rate %)
-//   2. Add this month's interest on the current remaining principal (monthly_interest_rate %)
-// Interest shrinks as the principal is paid down; fines compound only off unpaid interest.
-async function accrueLoan(conn, loanId, interestRate, fineRate) {
-  const [rows] = await conn.query(
-    `SELECT id, principal_owed, interest_owed, fines_owed, status, accrual_day,
-            DATE_FORMAT(COALESCE(last_accrual_date, date_issued), '%Y-%m-%d') as accrual_from,
-            DAY(date_issued) as issued_day
-     FROM loans WHERE id = ? FOR UPDATE`,
-    [loanId]
-  );
-  if (rows.length === 0) return null;
-  const loan = rows[0];
-  if (loan.status !== 'Active' && loan.status !== 'Overdue') return loan;
-
-  let principalOwed = Number(loan.principal_owed);
-  let interestOwed = Number(loan.interest_owed);
-  let finesOwed = Number(loan.fines_owed);
-
-  let cursor = parseDateStr(loan.accrual_from);
-  // The loan's true charge day. Falls back to the issue day, then to the
-  // cursor's own day, so rows predating the accrual_day column still work.
-  const anchorDay = Number(loan.accrual_day) || Number(loan.issued_day) || cursor.d;
-  const today = todayParts();
-  let changed = false;
-
-  let next = addOneMonth(cursor, anchorDay);
-  while (dateLte(next, today)) {
-    if (interestOwed > 0 && fineRate > 0) {
-      finesOwed += Math.round(interestOwed * (fineRate / 100));
-    }
-    if (principalOwed > 0 && interestRate > 0) {
-      interestOwed += Math.round(principalOwed * (interestRate / 100));
-    }
-    cursor = next;
-    next = addOneMonth(cursor, anchorDay);
-    changed = true;
-  }
-
-  // A fine only exists when interest went unpaid past a month boundary, so
-  // fines_owed > 0 is exactly "behind schedule" — flip to Overdue. A repayment
-  // that clears the fines moves it back to Active (handled in the repay route).
-  const newStatus = finesOwed > 0 ? 'Overdue' : 'Active';
-
-  if (changed) {
-    await conn.query(
-      'UPDATE loans SET interest_owed = ?, fines_owed = ?, last_accrual_date = ?, status = ? WHERE id = ?',
-      [interestOwed, finesOwed, toDateStr(cursor), newStatus, loanId]
-    );
-  } else if (newStatus !== loan.status) {
-    await conn.query('UPDATE loans SET status = ? WHERE id = ?', [newStatus, loanId]);
-  }
-
-  return { ...loan, principal_owed: principalOwed, interest_owed: interestOwed, fines_owed: finesOwed, status: newStatus };
+function loanStatus(principal, interest, fines) {
+  if (principal === 0 && interest === 0 && fines === 0) return 'Paid';
+  return fines > 0 ? 'Overdue' : 'Active';
 }
 
+// ── The pure calculation ─────────────────────────────────────────
+// opening:  { principal, interest, fines, chargeDate, anchorDay } in cents;
+//           chargeDate is the last charge already inside the figures.
+// payments: [{ id, date, amount }] — sorted by date, then entry order.
+// until:    charges falling on or before this date are applied.
+// Returns the balance, the last charge applied, and for every payment the
+// balance just before it and how it was split. A payment larger than what was
+// owed on its date pays off what it can and is listed in `overpaid`.
+function computeLoan({ opening, payments = [], until, interestRate, fineRate }) {
+  let principal = Number(opening.principal) || 0;
+  let interest = Number(opening.interest) || 0;
+  let fines = Number(opening.fines) || 0;
+  const anchorDay = Number(opening.anchorDay) || parseDateStr(opening.chargeDate).d;
+  let lastCharge = opening.chargeDate;
+  let next = shiftMonths(lastCharge, 1, anchorDay);
+
+  const charge = () => {
+    if (interest > 0 && fineRate > 0) fines += Math.round(interest * (fineRate / 100));
+    if (principal > 0 && interestRate > 0) interest += Math.round(principal * (interestRate / 100));
+    lastCharge = next;
+    next = shiftMonths(next, 1, anchorDay);
+  };
+
+  const splits = [];
+  const overpaid = [];
+  for (const p of payments) {
+    while (next < p.date && next <= until) charge();
+    const before = { principal, interest, fines };
+    let remaining = Math.round(Number(p.amount));
+    const owed = principal + interest + fines;
+    if (remaining > owed) overpaid.push({ id: p.id, date: p.date, amount: remaining, owed });
+    const finesPaid = Math.min(remaining, fines);
+    remaining -= finesPaid;
+    const interestPaid = Math.min(remaining, interest);
+    remaining -= interestPaid;
+    const principalPaid = Math.min(remaining, principal);
+    fines -= finesPaid;
+    interest -= interestPaid;
+    principal -= principalPaid;
+    splits.push({ id: p.id, date: p.date, before, fines: finesPaid, interest: interestPaid, principal: principalPaid });
+  }
+  while (next <= until) charge();
+
+  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid };
+}
+
+// Undo the monthly charges that fell after `cutoff` (exclusive), assuming no
+// payment was entered after it, so the principal did not move. This is how a
+// loan's starting point is moved back to a date when its figures were still
+// right (scripts/loan-starting-point.js). Returns null when the figures don't
+// unwind cleanly — that loan is left alone.
+function unwindCharges({ principal, interest, fines, chargeDate, anchorDay, cutoff, interestRate, fineRate }) {
+  let i = Number(interest);
+  let f = Number(fines);
+  const p = Number(principal);
+  let cursor = chargeDate;
+  let undone = 0;
+  while (cursor > cutoff) {
+    if (p > 0 && interestRate > 0) i -= Math.round(p * (interestRate / 100));
+    if (i > 0 && fineRate > 0) f -= Math.round(i * (fineRate / 100));
+    if (i < 0 || f < 0) return null;
+    cursor = shiftMonths(cursor, -1, anchorDay);
+    undone++;
+  }
+  return { principal: p, interest: i, fines: f, chargeDate: cursor, undone };
+}
+
+// ── Database side ────────────────────────────────────────────────
 async function getRates(runner) {
   const interestRate = parseFloat(await getSetting('monthly_interest_rate', runner)) || 0;
   const fineRate = parseFloat(await getSetting('late_fine_rate', runner)) || 0;
   return { interestRate, fineRate };
 }
 
-module.exports = { accrueLoan, getRates };
+const dateOnly = (v) => (v instanceof Date ? toDateStr({ y: v.getFullYear(), m: v.getMonth() + 1, d: v.getDate() }) : String(v).slice(0, 10));
+
+function openingOf(loan) {
+  // Rows the opening migration has not reached yet (or a hand-made row):
+  // the cached figures at the last charge are the same thing.
+  const chargeDate = dateOnly(loan.opening_charge_date || loan.last_accrual_date || loan.date_issued);
+  const anchorDay = Number(loan.accrual_day) || Number(loan.issued_day) || parseDateStr(chargeDate).d;
+  const known = loan.opening_charge_date != null;
+  return {
+    principal: Number(known ? loan.opening_principal : loan.principal_owed),
+    interest: Number(known ? loan.opening_interest : loan.interest_owed),
+    fines: Number(known ? loan.opening_fines : loan.fines_owed),
+    chargeDate,
+    anchorDay
+  };
+}
+
+async function loadLoan(conn, loanId, { lock = true } = {}) {
+  const [rows] = await conn.query(
+    `SELECT id, member_id, principal_owed, interest_owed, fines_owed, status, accrual_day,
+            opening_principal, opening_interest, opening_fines,
+            DATE_FORMAT(opening_charge_date, '%Y-%m-%d') AS opening_charge_date,
+            DATE_FORMAT(last_accrual_date, '%Y-%m-%d') AS last_accrual_date,
+            DATE_FORMAT(date_issued, '%Y-%m-%d') AS date_issued,
+            DAY(date_issued) AS issued_day
+     FROM loans WHERE id = ?${lock ? ' FOR UPDATE' : ''}`,
+    [loanId]
+  );
+  return rows[0] || null;
+}
+
+// Payments entered since the starting figures, in the order they are applied
+async function loadReplayPayments(conn, loanId) {
+  const [rows] = await conn.query(
+    `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') AS date, amount, principal_paid, interest_paid, fines_paid,
+            income_ledger_id, fine_ledger_id, payment_method, wallet_id, notes, bill_no
+     FROM loan_payments WHERE loan_id = ? AND in_opening = 0
+     ORDER BY date ASC, id ASC`,
+    [loanId]
+  );
+  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+}
+
+async function incomeTypeId(conn, code) {
+  const [rows] = await conn.query('SELECT id FROM income_types WHERE code = ? LIMIT 1', [code]);
+  if (rows.length === 0) {
+    throw Object.assign(new Error(`System income type "${code}" is missing. Run migration 003 to seed it.`), { statusCode: 500 });
+  }
+  return rows[0].id;
+}
+
+function ledgerNote(pay, kind) {
+  if (pay.notes) return pay.notes;
+  const base = kind === 'fine' ? 'Loan late-payment fine' : 'Loan interest payment';
+  return pay.bill_no ? `${base} · Bill No ${pay.bill_no}` : base;
+}
+
+// Make one income row (interest or fine) match `amount`: update it, create it,
+// or remove it. Loan-generated rows are only ever changed here.
+async function syncLedgerRow(conn, loan, pay, kind, amount) {
+  const column = kind === 'fine' ? 'fine_ledger_id' : 'income_ledger_id';
+  const rowId = pay[column];
+  if (amount > 0 && rowId) {
+    await conn.query('UPDATE income_ledger SET amount = ?, interest_part = ? WHERE id = ?', [amount, kind === 'fine' ? null : amount, rowId]);
+  } else if (amount > 0) {
+    const typeId = await incomeTypeId(conn, kind === 'fine' ? 'loan_fine' : 'loan_interest');
+    const [r] = await conn.query(
+      `INSERT INTO income_ledger (date, payer_type, member_id, income_type_id, amount, interest_part, payment_method, wallet_id, loan_id, notes, status)
+       VALUES (?, 'Member', ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`,
+      [pay.date, loan.member_id, typeId, amount, kind === 'fine' ? null : amount, pay.payment_method || 'Cash', pay.wallet_id, loan.id, ledgerNote(pay, kind)]
+    );
+    await conn.query(`UPDATE loan_payments SET ${column} = ? WHERE id = ?`, [r.insertId, pay.id]);
+  } else if (rowId) {
+    await conn.query(`UPDATE loan_payments SET ${column} = NULL WHERE id = ?`, [pay.id]);
+    await conn.query('DELETE FROM income_ledger WHERE id = ?', [rowId]);
+  }
+}
+
+// Recompute one loan up to today and bring the stored figures, payment splits
+// and income rows in line. Call inside a transaction. Defaulted loans are left
+// as they are (a manual state). Returns the loan with current figures.
+async function syncLoan(conn, loanId, rates, { today = societyToday() } = {}) {
+  const loan = await loadLoan(conn, loanId);
+  if (!loan) return null;
+  if (loan.status === 'Defaulted') {
+    return { ...loan, principal_owed: Number(loan.principal_owed), interest_owed: Number(loan.interest_owed), fines_owed: Number(loan.fines_owed) };
+  }
+
+  const payments = await loadReplayPayments(conn, loanId);
+  const result = computeLoan({ opening: openingOf(loan), payments, until: today, ...rates });
+
+  if (
+    Number(loan.principal_owed) !== result.principal ||
+    Number(loan.interest_owed) !== result.interest ||
+    Number(loan.fines_owed) !== result.fines ||
+    loan.status !== result.status ||
+    loan.last_accrual_date !== result.lastCharge
+  ) {
+    await conn.query(
+      'UPDATE loans SET principal_owed = ?, interest_owed = ?, fines_owed = ?, last_accrual_date = ?, status = ? WHERE id = ?',
+      [result.principal, result.interest, result.fines, result.lastCharge, result.status, loanId]
+    );
+  }
+
+  for (let i = 0; i < payments.length; i++) {
+    const pay = payments[i];
+    const split = result.splits[i];
+    if (Number(pay.principal_paid) !== split.principal || Number(pay.interest_paid) !== split.interest || Number(pay.fines_paid) !== split.fines) {
+      await conn.query('UPDATE loan_payments SET principal_paid = ?, interest_paid = ?, fines_paid = ? WHERE id = ?', [split.principal, split.interest, split.fines, pay.id]);
+    }
+    if ((split.interest > 0) !== Boolean(pay.income_ledger_id) || (split.interest > 0 && Number(pay.interest_paid) !== split.interest)) {
+      await syncLedgerRow(conn, loan, pay, 'interest', split.interest);
+    }
+    if ((split.fines > 0) !== Boolean(pay.fine_ledger_id) || (split.fines > 0 && Number(pay.fines_paid) !== split.fines)) {
+      await syncLedgerRow(conn, loan, pay, 'fine', split.fines);
+    }
+  }
+
+  return { ...loan, principal_owed: result.principal, interest_owed: result.interest, fines_owed: result.fines, last_accrual_date: result.lastCharge, status: result.status };
+}
+
+// What a payment of `amount` on `date` would do, without writing anything:
+// the balance on that date, the split, and whether it (or a later payment it
+// pushes forward) would pay more than was owed.
+async function previewPayment(conn, loanId, { date, amount }, rates, { today = societyToday() } = {}) {
+  const loan = await loadLoan(conn, loanId, { lock: false });
+  if (!loan) return null;
+  const payments = await loadReplayPayments(conn, loanId);
+  const withNew = [...payments, { id: 'new', date, amount }].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id === 'new' ? 1 : b.id === 'new' ? -1 : a.id - b.id));
+  const result = computeLoan({ opening: openingOf(loan), payments: withNew, until: today, ...rates });
+  const split = result.splits.find((s) => s.id === 'new');
+  const later = payments.filter((p) => p.date > date).length;
+  return { loan, split, result, later, overpaid: result.overpaid };
+}
+
+// Kept for the callers that only need "bring this loan up to date"
+async function accrueLoan(conn, loanId, interestRate, fineRate) {
+  return syncLoan(conn, loanId, { interestRate, fineRate });
+}
+
+module.exports = {
+  accrueLoan,
+  syncLoan,
+  previewPayment,
+  getRates,
+  loadLoan,
+  openingOf,
+  computeLoan,
+  unwindCharges,
+  shiftMonths,
+  loanStatus
+};

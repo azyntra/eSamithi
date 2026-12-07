@@ -1,0 +1,97 @@
+// The loan engine's pure calculation (lib/loanAccrual.js): balances worked out
+// from the starting figures plus payments in date order.
+//   node --test test/loanAccrual.test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const { computeLoan, unwindCharges, shiftMonths, loanStatus } = require('../lib/loanAccrual');
+
+const RATES = { interestRate: 2, fineRate: 5 };
+const rs = (rupees) => Math.round(rupees * 100);
+
+// The production loan in the owner's screenshot: Rs 100,000 principal,
+// one month's interest owed at the 19 Sep charge, nothing entered since.
+const OPENING = { principal: rs(100000), interest: rs(2000), fines: 0, chargeDate: '2026-09-19', anchorDay: 19 };
+
+test('with no payments entered, October and November charge interest and fine the unpaid interest', () => {
+  const r = computeLoan({ opening: OPENING, until: '2026-12-07', ...RATES });
+  assert.deepStrictEqual([r.principal, r.interest, r.fines], [rs(100000), rs(6000), rs(300)]);
+  assert.strictEqual(r.lastCharge, '2026-11-19');
+  assert.strictEqual(r.status, 'Overdue');
+});
+
+test('paper bills entered late with their real dates leave no fine when they were on time', () => {
+  const payments = [
+    { id: 1, date: '2026-10-10', amount: rs(2000) },
+    { id: 2, date: '2026-11-15', amount: rs(2000) }
+  ];
+  const r = computeLoan({ opening: OPENING, payments, until: '2026-12-07', ...RATES });
+  assert.deepStrictEqual([r.principal, r.interest, r.fines], [rs(100000), rs(2000), 0]);
+  assert.strictEqual(r.status, 'Active');
+  assert.deepStrictEqual(r.splits.map((s) => [s.fines, s.interest, s.principal]), [[0, rs(2000), 0], [0, rs(2000), 0]]);
+});
+
+test('a payment dated on the charge day counts as on time', () => {
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 1, date: '2026-10-19', amount: rs(2000) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual([r.interest, r.fines], [rs(2000), 0]);
+});
+
+test('a payment made after the charge day pays the fine first, as the rules say', () => {
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 1, date: '2026-10-25', amount: rs(2000) }], until: '2026-10-31', ...RATES });
+  // Oct 19: fine 5% of 2,000 = 100, interest 2,000 + 2,000 = 4,000
+  assert.deepStrictEqual(r.splits[0].before, { principal: rs(100000), interest: rs(4000), fines: rs(100) });
+  assert.deepStrictEqual([r.splits[0].fines, r.splits[0].interest, r.splits[0].principal], [rs(100), rs(1900), 0]);
+  assert.deepStrictEqual([r.interest, r.fines], [rs(2100), 0]);
+});
+
+test('principal paid down lowers the next interest charge', () => {
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 1, date: '2026-10-01', amount: rs(52000) }], until: '2026-10-31', ...RATES });
+  // 2,000 interest, 50,000 principal; Oct 19 interest = 2% of 50,000
+  assert.deepStrictEqual([r.principal, r.interest, r.fines], [rs(50000), rs(1000), 0]);
+});
+
+test('paying everything closes the loan and stops the charges', () => {
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 1, date: '2026-10-01', amount: rs(102000) }], until: '2027-03-01', ...RATES });
+  assert.deepStrictEqual([r.principal, r.interest, r.fines, r.status], [0, 0, 0, 'Paid']);
+  assert.deepStrictEqual(r.overpaid, []);
+});
+
+test('a payment larger than the balance on its date is reported', () => {
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-01', amount: rs(102001) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(r.overpaid, [{ id: 'new', date: '2026-10-01', amount: rs(102001), owed: rs(102000) }]);
+});
+
+test('charges keep the loan’s own day, clamped in short months', () => {
+  assert.strictEqual(shiftMonths('2026-01-31', 1, 31), '2026-02-28');
+  assert.strictEqual(shiftMonths('2026-02-28', 1, 31), '2026-03-31');
+  assert.strictEqual(shiftMonths('2026-01-15', -1, 15), '2025-12-15');
+  assert.strictEqual(shiftMonths('2026-03-31', -1, 31), '2026-02-28');
+  const r = computeLoan({ opening: { ...OPENING, chargeDate: '2026-01-31', anchorDay: 31 }, until: '2026-03-31', ...RATES });
+  assert.strictEqual(r.lastCharge, '2026-03-31');
+});
+
+test('unwinding the charges after a date gives back the figures before them', () => {
+  const cases = [
+    { opening: OPENING, until: '2026-12-07' },
+    { opening: { principal: rs(70140), interest: rs(5645.6), fines: rs(494.14), chargeDate: '2026-09-25', anchorDay: 25 }, until: '2026-11-30' },
+    { opening: { principal: rs(75), interest: 0, fines: 0, chargeDate: '2026-09-25', anchorDay: 25 }, until: '2026-11-30' },
+    { opening: { principal: rs(48000), interest: rs(5760), fines: rs(582), chargeDate: '2026-08-31', anchorDay: 31 }, until: '2026-12-07' }
+  ];
+  for (const { opening, until } of cases) {
+    const now = computeLoan({ opening, until, ...RATES });
+    const back = unwindCharges({ principal: now.principal, interest: now.interest, fines: now.fines, chargeDate: now.lastCharge, anchorDay: opening.anchorDay, cutoff: opening.chargeDate, ...RATES });
+    assert.deepStrictEqual(
+      { principal: back.principal, interest: back.interest, fines: back.fines, chargeDate: back.chargeDate },
+      { principal: opening.principal, interest: opening.interest, fines: opening.fines, chargeDate: opening.chargeDate }
+    );
+  }
+});
+
+test('figures that cannot have come from the charges are not unwound', () => {
+  assert.strictEqual(unwindCharges({ principal: rs(100000), interest: rs(1000), fines: 0, chargeDate: '2026-11-19', anchorDay: 19, cutoff: '2026-09-29', ...RATES }), null);
+});
+
+test('status follows the figures', () => {
+  assert.strictEqual(loanStatus(0, 0, 0), 'Paid');
+  assert.strictEqual(loanStatus(1, 0, 0), 'Active');
+  assert.strictEqual(loanStatus(1, 1, 1), 'Overdue');
+});
