@@ -90,6 +90,47 @@ test('figures that cannot have come from the charges are not unwound', () => {
   assert.strictEqual(unwindCharges({ principal: rs(100000), interest: rs(1000), fines: 0, chargeDate: '2026-11-19', anchorDay: 19, cutoff: '2026-09-29', ...RATES }), null);
 });
 
+test('a correction sets the interest and fine on its date; later months build on it', () => {
+  // The paper book says on 10 Nov: interest 2,000, no fine
+  const adjustments = [{ id: 1, date: '2026-11-10', after: 0, interest: rs(2000), fines: 0 }];
+  const r = computeLoan({ opening: OPENING, adjustments, until: '2026-12-07', ...RATES });
+  assert.deepStrictEqual(r.corrections[0].before, { principal: rs(100000), interest: rs(4000), fines: rs(100) });
+  // 19 Nov: fine 5% of 2,000 = 100, interest + 2,000
+  assert.deepStrictEqual([r.interest, r.fines], [rs(4000), rs(100)]);
+});
+
+test('a correction leaves a figure alone when it is not given', () => {
+  const r = computeLoan({ opening: OPENING, adjustments: [{ id: 1, date: '2026-10-25', after: 0, interest: null, fines: 0 }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual([r.interest, r.fines], [rs(4000), 0]);
+});
+
+test('a correction on the charge day comes before that day’s charge', () => {
+  const r = computeLoan({ opening: OPENING, adjustments: [{ id: 1, date: '2026-10-19', after: 0, interest: 0, fines: null }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual([r.interest, r.fines], [rs(2000), 0]);
+});
+
+test('on the same date, a correction falls after the payments entered before it and before those entered later', () => {
+  const payments = [{ id: 5, date: '2026-10-25', amount: rs(1000) }, { id: 9, date: '2026-10-25', amount: rs(500) }];
+  const adjustments = [{ id: 1, date: '2026-10-25', after: 5, interest: rs(2000), fines: 0 }];
+  const r = computeLoan({ opening: OPENING, payments, adjustments, until: '2026-10-31', ...RATES });
+  // Payment 5 pays the 100 fine and 900 interest; the correction sets 2,000 / 0; payment 9 pays 500 interest
+  assert.deepStrictEqual(r.splits.map((s) => [s.id, s.fines, s.interest]), [[5, rs(100), rs(900)], [9, 0, rs(500)]]);
+  assert.deepStrictEqual([r.interest, r.fines], [rs(1500), 0]);
+
+  // A correction not saved yet goes after every saved payment of its date;
+  // a payment not saved yet goes after every saved correction of its date
+  const unsaved = computeLoan({ opening: OPENING, payments, adjustments: [{ id: 'new', date: '2026-10-25', after: null, interest: 0, fines: 0 }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(unsaved.corrections[0].before.interest, rs(4000) - rs(900) - rs(500));
+  const pay = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-25', amount: rs(2000) }], adjustments, until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual([pay.splits[0].fines, pay.splits[0].interest], [0, rs(2000)]);
+});
+
+test('a correction that lowers the balance below a later payment shows it as overpaid', () => {
+  // With interest and fine set to nil on 20 Oct, only the 1,000 principal is owed on the 25th
+  const small = computeLoan({ opening: { ...OPENING, principal: rs(1000) }, payments: [{ id: 1, date: '2026-10-25', amount: rs(1500) }], adjustments: [{ id: 'new', date: '2026-10-20', after: null, interest: 0, fines: 0 }], until: '2026-10-31', ...RATES });
+  assert.strictEqual(small.overpaid[0].id, 1);
+});
+
 test('status follows the figures', () => {
   assert.strictEqual(loanStatus(0, 0, 0), 'Paid');
   assert.strictEqual(loanStatus(1, 0, 0), 'Active');

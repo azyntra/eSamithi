@@ -60,7 +60,7 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
       [
         t('common.societyId'), t('members.fullName'), t('loans.issuedDate'), t('reports.principal'),
         t('lpay.csvStartDate'), t('lpay.csvStartPrincipal'), t('lpay.csvStartInterest'), t('lpay.csvStartFine'),
-        t('lpay.csvPaidCount'), t('lpay.csvPaidTotal'), t('lpay.csvLastPayment'),
+        t('lpay.csvPaidCount'), t('lpay.csvPaidTotal'), t('lpay.csvLastPayment'), t('lcor.csvCount'),
         t('lpay.csvPrincipalNow'), t('lpay.csvInterestNow'), t('lpay.csvFineNow'), t('lpay.csvTotalNow'), t('common.status')
       ],
       loanCheckRows(rows, compareSocietyIds)

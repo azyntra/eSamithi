@@ -24,6 +24,15 @@ const { societyToday } = require('./attendance');
 //
 // Payments that were already part of the starting figures (in_opening = 1)
 // are history: they are never replayed, re-split or undone.
+//
+// A *balance correction* (loan_adjustments) sets the interest and/or fine
+// owed to the figure in the paper book on a given date — for the months when
+// the office could not enter bills and the system's figures drifted from the
+// book. It takes its place in the same date order: on its date, after the
+// payments that were already entered when it was saved and before any entered
+// later, and before that day's charge (like a payment on the charge day). It
+// sets the figure (it does not add to it), so a bill entered afterwards with
+// an earlier date does not move what the book said on that day.
 
 // ── Date helpers (pure calendar math on 'YYYY-MM-DD' strings) ────
 function daysInMonth(year, month) {
@@ -60,11 +69,40 @@ function loanStatus(principal, interest, fines) {
 // opening:  { principal, interest, fines, chargeDate, anchorDay } in cents;
 //           chargeDate is the last charge already inside the figures.
 // payments: [{ id, date, amount }] — sorted by date, then entry order.
+// adjustments: [{ id, date, after, interest, fines }] — `after` is the last
+//           payment id entered before it was saved; interest/fines null means
+//           "leave as it is". Id 'new' (and after null) means "not saved yet".
 // until:    charges falling on or before this date are applied.
 // Returns the balance, the last charge applied, and for every payment the
 // balance just before it and how it was split. A payment larger than what was
 // owed on its date pays off what it can and is listed in `overpaid`.
-function computeLoan({ opening, payments = [], until, interestRate, fineRate }) {
+// One timeline of payments and corrections. On the same date, a correction
+// comes after the payments entered before it was saved; a payment not saved
+// yet comes after everything already saved, and a correction not saved yet
+// after that.
+function orderEvents(payments, adjustments) {
+  const INF = Number.POSITIVE_INFINITY;
+  const key = (e) =>
+    e.kind === 'payment'
+      ? [e.date, e.id === 'new' ? INF : Number(e.id), 0, 0]
+      : [e.date, e.after == null || e.id === 'new' ? INF : Number(e.after), 1, e.id === 'new' ? INF : Number(e.id)];
+  const events = [
+    ...payments.map((p) => ({ ...p, kind: 'payment' })),
+    ...adjustments.map((a) => ({ ...a, kind: 'adjustment' }))
+  ];
+  return events
+    .map((e) => ({ e, k: key(e) }))
+    .sort((x, y) => {
+      for (let i = 0; i < 4; i++) {
+        if (x.k[i] < y.k[i]) return -1;
+        if (x.k[i] > y.k[i]) return 1;
+      }
+      return 0;
+    })
+    .map((x) => x.e);
+}
+
+function computeLoan({ opening, payments = [], adjustments = [], until, interestRate, fineRate }) {
   let principal = Number(opening.principal) || 0;
   let interest = Number(opening.interest) || 0;
   let fines = Number(opening.fines) || 0;
@@ -81,9 +119,16 @@ function computeLoan({ opening, payments = [], until, interestRate, fineRate }) 
 
   const splits = [];
   const overpaid = [];
-  for (const p of payments) {
+  const corrections = [];
+  for (const p of orderEvents(payments, adjustments)) {
     while (next < p.date && next <= until) charge();
     const before = { principal, interest, fines };
+    if (p.kind === 'adjustment') {
+      if (p.interest != null) interest = Math.max(0, Math.round(Number(p.interest)));
+      if (p.fines != null) fines = Math.max(0, Math.round(Number(p.fines)));
+      corrections.push({ id: p.id, date: p.date, before, after: { principal, interest, fines } });
+      continue;
+    }
     let remaining = Math.round(Number(p.amount));
     const owed = principal + interest + fines;
     if (remaining > owed) overpaid.push({ id: p.id, date: p.date, amount: remaining, owed });
@@ -99,7 +144,7 @@ function computeLoan({ opening, payments = [], until, interestRate, fineRate }) 
   }
   while (next <= until) charge();
 
-  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid };
+  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, corrections };
 }
 
 // Undo the monthly charges that fell after `cutoff` (exclusive), assuming no
@@ -173,6 +218,22 @@ async function loadReplayPayments(conn, loanId) {
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 
+// Balance corrections, in the shape computeLoan takes
+async function loadAdjustments(conn, loanId) {
+  const [rows] = await conn.query(
+    `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') AS date, after_payment_id, interest_to, fines_to
+     FROM loan_adjustments WHERE loan_id = ? ORDER BY date ASC, id ASC`,
+    [loanId]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    date: r.date,
+    after: r.after_payment_id == null ? 0 : Number(r.after_payment_id),
+    interest: r.interest_to == null ? null : Number(r.interest_to),
+    fines: r.fines_to == null ? null : Number(r.fines_to)
+  }));
+}
+
 async function incomeTypeId(conn, code) {
   const [rows] = await conn.query('SELECT id FROM income_types WHERE code = ? LIMIT 1', [code]);
   if (rows.length === 0) {
@@ -219,7 +280,8 @@ async function syncLoan(conn, loanId, rates, { today = societyToday() } = {}) {
   }
 
   const payments = await loadReplayPayments(conn, loanId);
-  const result = computeLoan({ opening: openingOf(loan), payments, until: today, ...rates });
+  const adjustments = await loadAdjustments(conn, loanId);
+  const result = computeLoan({ opening: openingOf(loan), payments, adjustments, until: today, ...rates });
 
   if (
     Number(loan.principal_owed) !== result.principal ||
@@ -234,9 +296,9 @@ async function syncLoan(conn, loanId, rates, { today = societyToday() } = {}) {
     );
   }
 
-  for (let i = 0; i < payments.length; i++) {
-    const pay = payments[i];
-    const split = result.splits[i];
+  const splitOf = new Map(result.splits.map((s) => [s.id, s]));
+  for (const pay of payments) {
+    const split = splitOf.get(pay.id);
     if (Number(pay.principal_paid) !== split.principal || Number(pay.interest_paid) !== split.interest || Number(pay.fines_paid) !== split.fines) {
       await conn.query('UPDATE loan_payments SET principal_paid = ?, interest_paid = ?, fines_paid = ? WHERE id = ?', [split.principal, split.interest, split.fines, pay.id]);
     }
@@ -258,11 +320,28 @@ async function previewPayment(conn, loanId, { date, amount }, rates, { today = s
   const loan = await loadLoan(conn, loanId, { lock: false });
   if (!loan) return null;
   const payments = await loadReplayPayments(conn, loanId);
-  const withNew = [...payments, { id: 'new', date, amount }].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id === 'new' ? 1 : b.id === 'new' ? -1 : a.id - b.id));
-  const result = computeLoan({ opening: openingOf(loan), payments: withNew, until: today, ...rates });
+  const adjustments = await loadAdjustments(conn, loanId);
+  const result = computeLoan({ opening: openingOf(loan), payments: [...payments, { id: 'new', date, amount }], adjustments, until: today, ...rates });
   const split = result.splits.find((s) => s.id === 'new');
   const later = payments.filter((p) => p.date > date).length;
   return { loan, split, result, later, overpaid: result.overpaid };
+}
+
+// What a balance correction would do, without writing anything. `change` is
+// { date, interest, fines } (null = leave as it is), plus `without` to leave
+// out a saved correction (for undo). Returns the balance on that date before
+// and after, and any payment it would leave paying more than was owed.
+async function previewAdjustment(conn, loanId, change, rates, { today = societyToday() } = {}) {
+  const loan = await loadLoan(conn, loanId, { lock: false });
+  if (!loan) return null;
+  const payments = await loadReplayPayments(conn, loanId);
+  let adjustments = await loadAdjustments(conn, loanId);
+  if (change.without != null) adjustments = adjustments.filter((a) => a.id !== Number(change.without));
+  if (change.date) adjustments = [...adjustments, { id: 'new', date: change.date, after: null, interest: change.interest ?? null, fines: change.fines ?? null }];
+  const result = computeLoan({ opening: openingOf(loan), payments, adjustments, until: today, ...rates });
+  const correction = result.corrections.find((c) => c.id === 'new') || null;
+  const lastPayment = payments.reduce((m, p) => Math.max(m, Number(p.id)), 0);
+  return { loan, correction, result, overpaid: result.overpaid, lastPayment, later: payments.filter((p) => change.date && p.date > change.date).length };
 }
 
 // Kept for the callers that only need "bring this loan up to date"
@@ -274,6 +353,7 @@ module.exports = {
   accrueLoan,
   syncLoan,
   previewPayment,
+  previewAdjustment,
   getRates,
   loadLoan,
   openingOf,

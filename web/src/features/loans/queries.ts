@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/lib/api/queryKeys'
 import { loansApi } from './api'
-import type { IssueLoanPayload, MigrateLoanPayload, RepayPayload } from './types'
+import type { AdjustPayload, IssueLoanPayload, MigrateLoanPayload, RepayPayload } from './types'
 
 // GET /loans runs the accrual engine and writes, so it must not be refetched
 // on every window focus (requirements §6.8).
@@ -22,7 +22,7 @@ function useInvalidateLoans() {
       qc.invalidateQueries({ queryKey: qk.wallets }),
       qc.invalidateQueries({ queryKey: qk.income() }),
       qc.invalidateQueries({ queryKey: ['member-statement'] }),
-      ...(id ? [qc.invalidateQueries({ queryKey: qk.loan(id) })] : [])
+      ...(id ? [qc.invalidateQueries({ queryKey: qk.loan(id) }), qc.invalidateQueries({ queryKey: ['loan-preview', id] })] : [])
     ])
 }
 
@@ -53,6 +53,15 @@ export function useRepayPreview(id: number, date: string, amount: number, enable
 export function useUndoPayment(id: number) {
   const invalidate = useInvalidateLoans()
   return useMutation({ mutationFn: (paymentId: number) => loansApi.undoPayment(id, paymentId), onSuccess: () => invalidate(id) })
+}
+// Balance corrections: the interest and/or fine set to the paper book's figure
+export function useAdjustLoan(id: number) {
+  const invalidate = useInvalidateLoans()
+  return useMutation({ mutationFn: (p: AdjustPayload) => loansApi.adjust(id, p), onSuccess: () => invalidate(id) })
+}
+export function useUndoAdjustment(id: number) {
+  const invalidate = useInvalidateLoans()
+  return useMutation({ mutationFn: (adjustmentId: number) => loansApi.undoAdjustment(id, adjustmentId), onSuccess: () => invalidate(id) })
 }
 export function useDeleteLoan() {
   const qc = useQueryClient()

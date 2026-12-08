@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { AlertTriangle, Archive, ArrowLeft, HandCoins, Printer, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowLeft, HandCoins, PencilLine, Printer, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
@@ -18,10 +18,11 @@ import { errorMessage, isApiError } from '@/lib/api/errors'
 import { formatCurrency } from '@/lib/format/currency'
 import { formatDate } from '@/lib/format/dates'
 import { useT } from '@/lib/i18n'
+import { CorrectBalanceDialog, CorrectPencil, type CorrectField } from './components/CorrectBalanceDialog'
 import { RepayLoanDialog } from './components/RepayLoanDialog'
-import { useDeleteLoan, useLoan, useUndoPayment } from './queries'
+import { useDeleteLoan, useLoan, useUndoAdjustment, useUndoPayment } from './queries'
 import { loanPaymentReceiptHtml, loanStatementHtml } from './receipts'
-import { balanceOf, isOpen, type LoanPayment } from './types'
+import { balanceOf, isOpen, type LoanAdjustment, type LoanPayment } from './types'
 import { memberLabel } from '@/lib/members'
 
 export function LoanPage({ loanId }: { loanId: number }) {
@@ -32,6 +33,9 @@ export function LoanPage({ loanId }: { loanId: number }) {
   const remove = useDeleteLoan()
   const undo = useUndoPayment(loanId)
   const [undoing, setUndoing] = useState<LoanPayment | null>(null)
+  const undoCorrection = useUndoAdjustment(loanId)
+  const [correcting, setCorrecting] = useState<CorrectField | null>(null)
+  const [uncorrecting, setUncorrecting] = useState<LoanAdjustment | null>(null)
   const [repaying, setRepaying] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [preview, setPreview] = useState<{ title: string; html: string } | null>(null)
@@ -73,6 +77,15 @@ export function LoanPage({ loanId }: { loanId: number }) {
 
   const l = loan.data
   const totalOwed = balanceOf(l)
+  const canCorrect = l.status !== 'Defaulted'
+  const corrections = l.adjustments ?? []
+  // "Rs. 4,000.00 → Rs. 2,000.00", or a dash when that figure was left alone
+  const change = (from: number | null, to: number | null) =>
+    to == null ? <span className="text-muted-foreground">—</span> : (
+      <span className="whitespace-nowrap">
+        <span className="text-muted-foreground line-through">{formatCurrency(from ?? 0)}</span> → <span className="font-medium">{formatCurrency(to)}</span>
+      </span>
+    )
   const printPayment = (p: LoanPayment) => setPreview({ title: t('ledger.printReceipt'), html: loanPaymentReceiptHtml(l, p, societyName) })
   const printStatement = () => setPreview({ title: t('lform.printStatement'), html: loanStatementHtml(l, societyName) })
 
@@ -116,8 +129,20 @@ export function LoanPage({ loanId }: { loanId: number }) {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard index={0} label={t('lform.originalPrincipalShort')} value={formatCurrency(l.principal_amount)} tone="neutral" />
         <StatCard index={1} label={t('lform.remainingPrincipal')} value={formatCurrency(l.principal_owed)} tone="brand" />
-        <StatCard index={2} label={t('lform.outstandingInterest')} value={formatCurrency(l.interest_owed)} tone={l.interest_owed > 0 ? 'danger' : 'neutral'} />
-        <StatCard index={3} label={t('lform.outstandingFine')} value={formatCurrency(l.fines_owed)} tone={l.fines_owed > 0 ? 'danger' : 'neutral'} />
+        <StatCard
+          index={2}
+          label={t('lform.outstandingInterest')}
+          value={formatCurrency(l.interest_owed)}
+          tone={l.interest_owed > 0 ? 'danger' : 'neutral'}
+          action={canCorrect ? <CorrectPencil label={`${t('lcor.edit')}: ${t('lform.outstandingInterest')}`} onClick={() => setCorrecting('interest')} /> : undefined}
+        />
+        <StatCard
+          index={3}
+          label={t('lform.outstandingFine')}
+          value={formatCurrency(l.fines_owed)}
+          tone={l.fines_owed > 0 ? 'danger' : 'neutral'}
+          action={canCorrect ? <CorrectPencil label={`${t('lcor.edit')}: ${t('lform.outstandingFine')}`} onClick={() => setCorrecting('fines')} /> : undefined}
+        />
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1.6fr]">
@@ -226,6 +251,76 @@ export function LoanPage({ loanId }: { loanId: number }) {
         </Card>
       </div>
 
+      {corrections.length > 0 && (
+        <Card className="mt-4 gap-3" data-testid="corrections">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <PencilLine className="size-4 text-primary" /> {t('lcor.history', { count: corrections.length })}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('lcor.asOn')}</TableHead>
+                  <TableHead>{t('reports.interest')}</TableHead>
+                  <TableHead>{t('lform.fine')}</TableHead>
+                  <TableHead>{t('lcor.reason')}</TableHead>
+                  <TableHead>{t('lcor.by')}</TableHead>
+                  <TableHead className="w-10"><span className="sr-only">{t('lcor.undo')}</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {corrections.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell className="tnum whitespace-nowrap">{formatDate(a.date, lang)}</TableCell>
+                    <TableCell className="tnum">{change(a.interest_from, a.interest_to)}</TableCell>
+                    <TableCell className="tnum">{change(a.fines_from, a.fines_to)}</TableCell>
+                    <TableCell className="max-w-72 text-sm whitespace-normal">{a.reason}</TableCell>
+                    <TableCell className="text-sm whitespace-nowrap">
+                      {a.created_by_name || '—'}
+                      <div className="tnum text-xs text-muted-foreground">{formatDate(String(a.created_at).slice(0, 10), lang)}</div>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {canCorrect && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft hover:text-danger" aria-label={`${t('lcor.undo')}: ${formatDate(a.date, lang)}`} onClick={() => setUncorrecting(a)}>
+                              <Undo2 />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>{t('lcor.undo')}</TooltipContent>
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      <CorrectBalanceDialog loan={correcting ? l : null} field={correcting} onOpenChange={(o) => !o && setCorrecting(null)} />
+      <ConfirmDialog
+        open={uncorrecting !== null}
+        onOpenChange={(o) => !o && setUncorrecting(null)}
+        danger
+        title={t('lcor.undoTitle')}
+        description={uncorrecting ? t('lcor.undoMsg', { date: formatDate(uncorrecting.date, lang) }) : ''}
+        confirmLabel={t('lcor.undo')}
+        busy={undoCorrection.isPending}
+        onConfirm={async () => {
+          if (!uncorrecting) return
+          try {
+            await undoCorrection.mutateAsync(uncorrecting.id)
+            toast.success(t('lcor.undone'))
+          } catch (e) {
+            toast.error(errorMessage(e))
+          }
+          setUncorrecting(null)
+        }}
+      />
       <RepayLoanDialog loan={repaying ? l : null} onOpenChange={(o) => !o && setRepaying(false)} onRepaid={(r) => { if (r.allocation) void loan.refetch() }} />
       <ConfirmDialog
         open={undoing !== null}

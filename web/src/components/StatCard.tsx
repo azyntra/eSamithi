@@ -24,14 +24,17 @@ interface StatCardProps {
   loading?: boolean
   index?: number
   className?: string
+  /** A small control beside the label (e.g. an edit pencil) */
+  action?: ReactNode
 }
 
-export function StatCard({ label, value, hint, icon, tone = 'brand', loading = false, index = 0, className }: StatCardProps) {
+export function StatCard({ label, value, hint, icon, tone = 'brand', loading = false, index = 0, className, action }: StatCardProps) {
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, delay: Math.min(index, 8) * 0.03, ease: [0, 0, 0, 1] }}>
       <Card className={cn('gap-3 px-5 py-4', className)}>
         <div className="flex items-start justify-between gap-3">
           <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
+          {action ? <span className="-my-1 -mr-2 shrink-0">{action}</span> : null}
           {icon ? <span className={cn('grid size-9 shrink-0 place-items-center rounded-lg [&>svg]:size-[18px]', toneClass[tone])}>{icon}</span> : null}
         </div>
         {loading ? (

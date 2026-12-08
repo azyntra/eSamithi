@@ -32,11 +32,16 @@ const DETAIL: LoanDetail = {
   payments: [
     { id: 41, loan_id: 7, date: '2026-10-17', amount: rs(2000), principal_paid: 0, interest_paid: rs(2000), fines_paid: 0, bill_no: '5601', in_opening: 0, wallet_id: 1, income_ledger_id: 90 },
     { id: 12, loan_id: 7, date: '2026-09-10', amount: rs(2000), principal_paid: 0, interest_paid: rs(2000), fines_paid: 0, bill_no: '5500', in_opening: 1, wallet_id: 1, income_ledger_id: 60 }
+  ],
+  adjustments: [
+    { id: 3, date: '2026-11-10', interest_from: null, interest_to: null, fines_from: rs(100), fines_to: 0, reason: 'Book page 12', created_by_name: 'Office', created_at: '2026-12-08 10:00:00' }
   ]
 }
 
 const previews: string[] = []
 const undone: string[] = []
+const corrected: unknown[] = []
+const uncorrected: string[] = []
 mockApi(
   http.get(api('/wallets'), () => HttpResponse.json([{ id: 1, name: 'CASH', wallet_type: 'Cash', balance: 0, is_active: 1 }])),
   http.get(api('/settings'), () => HttpResponse.json({ society_name: 'Test' })),
@@ -54,6 +59,14 @@ mockApi(
       later_payments: 1,
       error: null
     })
+  }),
+  http.post(api('/loans/7/adjustments'), async ({ request }) => {
+    corrected.push(await request.json())
+    return HttpResponse.json({ success: true, id: 4, status: 'Overdue', principal_owed: rs(100000), interest_owed: rs(1500), fines_owed: 0, later_payments: 1 })
+  }),
+  http.delete(api('/loans/7/adjustments/:aid'), ({ params }) => {
+    uncorrected.push(String(params.aid))
+    return HttpResponse.json({ success: true, status: 'Overdue' })
   }),
   http.delete(api('/loans/7/payments/:pid'), ({ params }) => {
     undone.push(String(params.pid))
@@ -98,6 +111,47 @@ describe('the loan page', () => {
   })
 })
 
+describe('correcting interest and fine to the paper book', () => {
+  it('opens from the pencil on the interest card, starts from the system figure, and saves only what changed', async () => {
+    renderWithApp(<TooltipProvider><LoanPage loanId={7} /></TooltipProvider>)
+    await userEvent.click(await screen.findByRole('button', { name: /^correct: outstanding interest/i }))
+    const dialog = await screen.findByRole('dialog')
+    const interest = within(dialog).getByLabelText(/outstanding interest/i)
+    await waitFor(() => expect(interest).toHaveValue('2,000.00'))
+    expect(within(dialog).getByLabelText(/outstanding fine/i)).toHaveValue('0.00')
+
+    const save = within(dialog).getByRole('button', { name: /save correction/i })
+    expect(save).toBeDisabled()
+    await userEvent.clear(interest)
+    await userEvent.type(interest, '1500')
+    expect(save).toBeDisabled() // a reason is required
+    await userEvent.type(within(dialog).getByLabelText(/reason/i), 'Book page 14')
+    await userEvent.click(save)
+    await waitFor(() => expect(corrected).toHaveLength(1))
+    expect(corrected[0]).toEqual({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), interest_owed: rs(1500), reason: 'Book page 14' })
+  })
+
+  it('lists corrections with who entered them, and undoes one', async () => {
+    renderWithApp(<TooltipProvider><LoanPage loanId={7} /></TooltipProvider>)
+    const list = await screen.findByTestId('corrections')
+    expect(list).toHaveTextContent(/balance corrections \(1\)/i)
+    expect(list).toHaveTextContent(/book page 12/i)
+    expect(list).toHaveTextContent(/office/i)
+    await userEvent.click(within(list).getByRole('button', { name: /^undo correction/i }))
+    const confirm = await screen.findByRole('alertdialog')
+    await userEvent.click(within(confirm).getByRole('button', { name: /undo correction/i }))
+    await waitFor(() => expect(uncorrected).toEqual(['3']))
+  })
+
+  it('opens from the repayment dialog on the date being entered', async () => {
+    renderWithApp(<TooltipProvider><RepayLoanDialog loan={LOAN} onOpenChange={() => {}} /></TooltipProvider>)
+    fireEvent.change(screen.getByLabelText(/^date/i), { target: { value: '2026-10-17' } })
+    await waitFor(() => expect(screen.getByTestId('repay-balance')).toHaveTextContent(/balance on 17 oct 2026/i))
+    await userEvent.click(within(screen.getByTestId('repay-balance')).getByRole('button', { name: /^correct: outstanding fine/i }))
+    expect(await screen.findByLabelText(/as on date/i)).toHaveValue('2026-10-17')
+  })
+})
+
 describe('loan helpers', () => {
   it('warns when no payment has been entered for over 35 days while loans are open', () => {
     expect(staleEntrySince([LOAN], '2026-12-07')).toBe('2026-10-17')
@@ -109,6 +163,6 @@ describe('loan helpers', () => {
   it('lists loans for the treasurer in society ID order, in rupees', () => {
     const rows = loanCheckRows([{ ...LOAN, id: 9, member_society_id: '10' }, { ...LOAN, id: 8, member_society_id: '2' }, LOAN], compareSocietyIds)
     expect(rows.map((r) => r[0])).toEqual(['01', '2', '10'])
-    expect(rows[0]).toEqual(['01', 'Test Borrower', '2024-07-02', '100000.00', '2026-09-19', '100000.00', '2000.00', '0.00', 1, '2000.00', '2026-10-17', '100000.00', '6000.00', '300.00', '106300.00', 'Overdue'])
+    expect(rows[0]).toEqual(['01', 'Test Borrower', '2024-07-02', '100000.00', '2026-09-19', '100000.00', '2000.00', '0.00', 1, '2000.00', '2026-10-17', 0, '100000.00', '6000.00', '300.00', '106300.00', 'Overdue'])
   })
 })

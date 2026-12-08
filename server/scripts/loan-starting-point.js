@@ -45,14 +45,15 @@ async function main() {
     const [loans] = await conn.query(
       `SELECT l.id, m.society_id, DATE_FORMAT(l.created_at, '%Y-%m-%d') AS created,
               (SELECT DATE_FORMAT(MAX(date), '%Y-%m-%d') FROM loan_payments WHERE loan_id = l.id) AS last_payment,
-              (SELECT COUNT(*) FROM loan_payments WHERE loan_id = l.id AND in_opening = 0) AS replayed
+              (SELECT COUNT(*) FROM loan_payments WHERE loan_id = l.id AND in_opening = 0)
+              + (SELECT COUNT(*) FROM loan_adjustments WHERE loan_id = l.id) AS replayed
        FROM loans l JOIN members m ON m.id = l.member_id
        WHERE l.status IN ('Active', 'Overdue') ORDER BY l.id`
     );
 
     for (const row of loans) {
       const skip = (reason) => report.skipped.push({ id: row.id, society_id: row.society_id, reason });
-      if (Number(row.replayed) > 0) { skip('payments already entered on the new basis'); continue; }
+      if (Number(row.replayed) > 0) { skip('payments or corrections already entered on the new basis'); continue; }
       if (row.last_payment && row.last_payment > cutoff) { skip(`a payment is dated ${row.last_payment}`); continue; }
       if (row.created > cutoff) { skip(`entered into the system on ${row.created}`); continue; }
 

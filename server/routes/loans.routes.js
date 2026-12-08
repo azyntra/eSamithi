@@ -3,7 +3,7 @@ const { getPool } = require('../db');
 const { authMiddleware } = require('../middleware/auth');
 const { getSetting, isMigrationMode } = require('../lib/settings');
 // Accrual engine lives in lib/ so the member app's /me routes share it
-const { syncLoan, previewPayment, getRates, loadLoan } = require('../lib/loanAccrual');
+const { syncLoan, previewPayment, previewAdjustment, getRates, loadLoan } = require('../lib/loanAccrual');
 const { societyToday } = require('../lib/attendance');
 const router = express.Router();
 router.use(authMiddleware);
@@ -31,7 +31,8 @@ router.get('/', async (_req, res, next) => {
              (SELECT COUNT(*) FROM loan_guarantors WHERE loan_id = l.id) as guarantor_count,
              (SELECT COUNT(*) FROM loan_payments WHERE loan_id = l.id AND in_opening = 0) as payments_since_count,
              (SELECT COALESCE(SUM(amount), 0) FROM loan_payments WHERE loan_id = l.id AND in_opening = 0) as payments_since_total,
-             (SELECT DATE_FORMAT(MAX(date), '%Y-%m-%d') FROM loan_payments WHERE loan_id = l.id) as last_payment_date
+             (SELECT DATE_FORMAT(MAX(date), '%Y-%m-%d') FROM loan_payments WHERE loan_id = l.id) as last_payment_date,
+             (SELECT COUNT(*) FROM loan_adjustments WHERE loan_id = l.id) as corrections_count
       FROM loans l
       JOIN members m ON l.member_id = m.id
       LEFT JOIN wallets w ON l.disbursement_wallet_id = w.id
@@ -49,7 +50,8 @@ router.get('/', async (_req, res, next) => {
       opening_interest: r.opening_interest == null ? null : Number(r.opening_interest),
       opening_fines: r.opening_fines == null ? null : Number(r.opening_fines),
       payments_since_count: Number(r.payments_since_count),
-      payments_since_total: Number(r.payments_since_total)
+      payments_since_total: Number(r.payments_since_total),
+      corrections_count: Number(r.corrections_count)
     })));
   } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
 });
@@ -403,6 +405,102 @@ router.delete('/:id(\\d+)/payments/:paymentId(\\d+)', async (req, res, next) => 
   } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
 });
 
+// The overpay message for a correction: the payment it would leave paying
+// more than was owed on its date
+function correctionOverpayError(overpaid) {
+  const first = overpaid[0];
+  return fail(400, `This correction would make the payment of ${first.date} more than was owed then (${rupees(first.owed)}). Check the figures.`, 'CORRECTION_OVERPAY');
+}
+
+const centsOrNull = (v) => {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 1e13) throw fail(400, 'Amounts must be zero or more', 'BAD_AMOUNT');
+  return Math.round(n);
+};
+
+// POST /api/v1/loans/:id/adjustments — correct the interest and/or fine owed
+// to the figure in the paper book on a date (lib/loanAccrual.js). The figure
+// is set, not added; later payments are split again on the corrected balance.
+// A reason is required and the person is recorded, so every correction can be
+// seen in the loan's history and undone.
+router.post('/:id(\\d+)/adjustments', async (req, res, next) => {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const loanId = parseInt(req.params.id);
+    const today = societyToday();
+    const date = req.body.date ? String(req.body.date).slice(0, 10) : today;
+    const interestTo = centsOrNull(req.body.interest_owed);
+    const finesTo = centsOrNull(req.body.fines_owed);
+    const reason = String(req.body.reason ?? '').trim().slice(0, 255);
+    if (interestTo == null && finesTo == null) throw fail(400, 'Enter the corrected interest or fine', 'NO_CHANGE');
+    if (reason.length < 3) throw fail(400, 'Please give a reason for the correction', 'REASON_REQUIRED');
+
+    const rates = await getRates(conn);
+    const loan = await syncLoan(conn, loanId, rates, { today });
+    if (!loan) throw fail(404, 'Loan not found');
+    if (loan.status === 'Defaulted') throw fail(400, 'Cannot correct a Defaulted loan');
+    checkPaymentDate(loan, date, today);
+
+    const check = await previewAdjustment(conn, loanId, { date, interest: interestTo, fines: finesTo }, rates, { today });
+    const before = check.correction.before;
+    const changesInterest = interestTo != null && interestTo !== before.interest;
+    const changesFines = finesTo != null && finesTo !== before.fines;
+    if (!changesInterest && !changesFines) throw fail(400, 'These are already the figures on that date', 'NO_CHANGE');
+    if (check.overpaid.length > 0) throw correctionOverpayError(check.overpaid);
+
+    const [[who]] = await conn.query('SELECT COALESCE(full_name, username) AS name FROM users WHERE id = ?', [req.user?.id || 0]);
+    const [ins] = await conn.query(
+      `INSERT INTO loan_adjustments (loan_id, date, after_payment_id, interest_from, interest_to, fines_from, fines_to, reason, created_by, created_by_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        loanId, date, check.lastPayment || null,
+        changesInterest ? before.interest : null, changesInterest ? interestTo : null,
+        changesFines ? before.fines : null, changesFines ? finesTo : null,
+        reason, req.user?.id || null, who?.name || req.user?.username || null
+      ]
+    );
+
+    const after = await syncLoan(conn, loanId, rates, { today });
+    await conn.commit();
+    res.json({
+      success: true,
+      id: ins.insertId,
+      status: after.status,
+      principal_owed: after.principal_owed,
+      interest_owed: after.interest_owed,
+      fines_owed: after.fines_owed,
+      later_payments: check.later
+    });
+  } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
+});
+
+// DELETE /api/v1/loans/:id/adjustments/:adjustmentId — undo a correction.
+// The loan (and every later payment's split) is worked out again without it.
+router.delete('/:id(\\d+)/adjustments/:adjustmentId(\\d+)', async (req, res, next) => {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const loanId = parseInt(req.params.id);
+    const adjustmentId = parseInt(req.params.adjustmentId);
+    const loan = await loadLoan(conn, loanId);
+    if (!loan) throw fail(404, 'Loan not found');
+    if (loan.status === 'Defaulted') throw fail(400, 'Cannot change a Defaulted loan');
+    const [[adj]] = await conn.query('SELECT id FROM loan_adjustments WHERE id = ? AND loan_id = ? FOR UPDATE', [adjustmentId, loanId]);
+    if (!adj) throw fail(404, 'Correction not found');
+
+    const rates = await getRates(conn);
+    const check = await previewAdjustment(conn, loanId, { without: adjustmentId }, rates);
+    if (check.overpaid.length > 0) throw correctionOverpayError(check.overpaid);
+
+    await conn.query('DELETE FROM loan_adjustments WHERE id = ?', [adjustmentId]);
+    const after = await syncLoan(conn, loanId, rates);
+    await conn.commit();
+    res.json({ success: true, status: after.status });
+  } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
+});
+
 // GET /api/v1/loans/:id — full loan detail: borrower, guarantors, payment history
 router.get('/:id(\\d+)', async (req, res, next) => {
   const conn = await getPool().getConnection();
@@ -436,6 +534,14 @@ router.get('/:id(\\d+)', async (req, res, next) => {
       [id]
     );
 
+    const [adjustments] = await conn.query(
+      `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') AS date, interest_from, interest_to, fines_from, fines_to,
+              reason, created_by_name, created_at
+       FROM loan_adjustments WHERE loan_id = ? ORDER BY date DESC, id DESC`,
+      [id]
+    );
+    const num = (v) => (v == null ? null : Number(v));
+
     const l = loanRows[0];
     res.json({
       ...l,
@@ -448,6 +554,13 @@ router.get('/:id(\\d+)', async (req, res, next) => {
       opening_interest: l.opening_interest == null ? null : Number(l.opening_interest),
       opening_fines: l.opening_fines == null ? null : Number(l.opening_fines),
       guarantors,
+      adjustments: adjustments.map(a => ({
+        ...a,
+        interest_from: num(a.interest_from),
+        interest_to: num(a.interest_to),
+        fines_from: num(a.fines_from),
+        fines_to: num(a.fines_to)
+      })),
       payments: payments.map(p => ({
         ...p,
         amount: p.amount == null ? null : Number(p.amount),

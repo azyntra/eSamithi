@@ -29,6 +29,8 @@ export interface Loan {
   payments_since_count?: number
   payments_since_total?: number
   last_payment_date?: string | null
+  /** Balance corrections entered by the office (loan_adjustments) */
+  corrections_count?: number
 }
 
 export interface Guarantor {
@@ -53,10 +55,44 @@ export interface LoanPayment {
   income_ledger_id: number | null
 }
 
+/** A balance correction: the interest and/or fine owed set to the paper
+ *  book's figure on a date. _from is what the system showed when it was saved;
+ *  null on both sides means that figure was left as it was. */
+export interface LoanAdjustment {
+  id: number
+  date: string
+  interest_from: number | null
+  interest_to: number | null
+  fines_from: number | null
+  fines_to: number | null
+  reason: string
+  created_by_name: string | null
+  created_at: string
+}
+
 export interface LoanDetail extends Loan {
   member_phone?: string | null
   guarantors: Guarantor[]
   payments: LoanPayment[]
+  adjustments?: LoanAdjustment[]
+}
+
+export interface AdjustPayload {
+  date: string
+  /** cents; omit to leave as it is */
+  interest_owed?: number
+  fines_owed?: number
+  reason: string
+}
+
+export interface AdjustResult {
+  success: boolean
+  id: number
+  status: LoanStatus
+  principal_owed: number
+  interest_owed: number
+  fines_owed: number
+  later_payments: number
 }
 
 export interface IssueLoanPayload {
@@ -125,6 +161,7 @@ export function loanCheckRows(loans: Loan[], compareIds: (a?: string | null, b?:
       l.payments_since_count ?? 0,
       rs(l.payments_since_total ?? 0),
       l.last_payment_date ?? '',
+      l.corrections_count ?? 0,
       rs(l.principal_owed),
       rs(l.interest_owed),
       rs(l.fines_owed),

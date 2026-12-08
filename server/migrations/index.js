@@ -781,6 +781,31 @@ async function loanOpening(pool) {
   );
 }
 
+// 027 — balance corrections (lib/loanAccrual.js). The office sets a loan's
+// interest and/or fine owed to the figure in the paper book on a date, with a
+// reason; the correction takes its place among the payments in date order.
+// `after_payment_id` fixes where it falls among payments of the same date.
+// The figures shown when it was saved and who saved it are kept for the
+// record; the correction can be undone (deleted) like a payment.
+async function loanAdjustments(pool) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS loan_adjustments (
+    id               INT AUTO_INCREMENT PRIMARY KEY,
+    loan_id          INT          NOT NULL,
+    date             DATE         NOT NULL,
+    after_payment_id INT          NULL DEFAULT NULL,
+    interest_from    BIGINT       NULL DEFAULT NULL,
+    interest_to      BIGINT       NULL DEFAULT NULL,
+    fines_from       BIGINT       NULL DEFAULT NULL,
+    fines_to         BIGINT       NULL DEFAULT NULL,
+    reason           VARCHAR(255) NOT NULL,
+    created_by       INT          NULL DEFAULT NULL,
+    created_by_name  VARCHAR(255) NULL DEFAULT NULL,
+    created_at       TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_loan_adjustments_loan (loan_id, date),
+    CONSTRAINT fk_loan_adjustments_loan FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -805,5 +830,6 @@ module.exports = [
   { id: '023_member_sessions_year', up: memberSessionsYear },
   { id: '024_meeting_agendas', up: meetingAgendas },
   { id: '025_member_web_push', up: memberWebPush },
-  { id: '026_loan_opening', up: loanOpening }
+  { id: '026_loan_opening', up: loanOpening },
+  { id: '027_loan_adjustments', up: loanAdjustments }
 ];
