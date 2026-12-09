@@ -268,7 +268,7 @@
   "lform.fullySettled": "Loan fully settled 🎉",
   "lform.guarantor1": "Guarantor 1",
   "lform.guarantor2": "Guarantor 2",
-  "lform.guarantorNote": "A member may guarantee loans for at most two different borrowers. A borrower may hold several loans at once within the loan limit.",
+  "lform.guarantorNote": "A member may guarantee loans for at most 10 different borrowers. A borrower may hold several loans at once within the loan limit.",
   "lform.guarantorOptional": "Optional — if the record names one",
   "lform.guarantorsCount": "Guarantors ({count})",
   "lform.guarantorsDifferent": "Guarantor 1 and Guarantor 2 must be different members",

@@ -610,7 +610,7 @@ export const en = {
   'lform.selectGuarantor1': '-- Select Guarantor 1 --',
   'lform.guarantor2': 'Guarantor 2',
   'lform.selectGuarantor2': '-- Select Guarantor 2 --',
-  'lform.guarantorNote': 'A member cannot guarantee more than two active loans, and the borrower must not hold another active loan.',
+  'lform.guarantorNote': 'A member may guarantee loans for at most 10 different borrowers. A borrower may hold several loans at once within the loan limit.',
   'lform.issueDisburse': 'Issue Loan & Disburse',
   'lform.selectReceiveWallet': 'Please select the wallet receiving this payment',
   'lform.repayGtZero': 'Repayment amount must be greater than zero',

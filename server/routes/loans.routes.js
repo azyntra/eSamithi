@@ -60,6 +60,10 @@ router.get('/', async (_req, res, next) => {
 // A member may hold several loans at once; max_loan_limit caps their TOTAL
 // outstanding principal, so repayments free up borrowing headroom. A limit of
 // 0 disables the cap entirely.
+// How many different borrowers one member may guarantee at once (staff asked
+// for 10, up from 2, on 9 Dec 2026).
+const MAX_BORROWERS_PER_GUARANTOR = 10;
+
 async function validateLoanRules(conn, memberId, principalAmount, guarantorIds) {
   const maxLimit = Number(await getSetting('max_loan_limit', conn)) || 0;
   if (maxLimit > 0) {
@@ -95,10 +99,10 @@ async function validateLoanRules(conn, memberId, principalAmount, guarantorIds) 
        WHERE lg.member_id = ? AND l.status IN ('Active', 'Overdue') AND l.member_id <> ?`,
       [gid, memberId]
     );
-    if (Number(gRows[0].borrowers) >= 2) {
+    if (Number(gRows[0].borrowers) >= MAX_BORROWERS_PER_GUARANTOR) {
       const [nameRows] = await conn.query('SELECT full_name FROM members WHERE id = ?', [gid]);
       const name = nameRows.length > 0 ? nameRows[0].full_name : `Member #${gid}`;
-      throw Object.assign(new Error(`${name} is already guaranteeing loans for 2 other members and cannot guarantee an additional borrower`), { statusCode: 400 });
+      throw Object.assign(new Error(`${name} is already guaranteeing loans for ${MAX_BORROWERS_PER_GUARANTOR} other members and cannot guarantee an additional borrower`), { statusCode: 400 });
     }
   }
   return ids;

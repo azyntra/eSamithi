@@ -691,7 +691,7 @@ export const si: Partial<Record<TranslationKey, string>> = {
   'lform.selectGuarantor1': '-- ඇපකරු 1 තෝරන්න --',
   'lform.guarantor2': 'ඇපකරු 2',
   'lform.selectGuarantor2': '-- ඇපකරු 2 තෝරන්න --',
-  'lform.guarantorNote': 'සාමාජිකයෙකුට උපරිම වශයෙන් වෙනස් ණයගැතියන් දෙදෙනෙකුට ඇප විය හැක. ණය සීමාව තුළ ණයගැතියෙකුට එකවර ණය කිහිපයක් දැරිය හැක.',
+  'lform.guarantorNote': 'සාමාජිකයෙකුට උපරිම වශයෙන් වෙනස් ණයගැතියන් 10 දෙනෙකුට ඇප විය හැක. ණය සීමාව තුළ ණයගැතියෙකුට එකවර ණය කිහිපයක් දැරිය හැක.',
   'lform.issueDisburse': 'ණය නිකුත් කර බෙදාහරින්න',
   'lform.selectReceiveWallet': 'මෙම ගෙවීම ලබන පසුම්බිය තෝරන්න',
   'lform.repayGtZero': 'ආපසු ගෙවීමේ මුදල බින්දුවට වඩා වැඩි විය යුතුය',

@@ -79,11 +79,12 @@ async function cleanup() {
   const [loans] = await pool.query("SELECT id FROM loans WHERE purpose = 'LNT loan'");
   for (const l of loans) {
     await pool.query('DELETE FROM loan_payments WHERE loan_id = ?', [l.id]);
+    await pool.query('DELETE FROM loan_guarantors WHERE loan_id = ?', [l.id]);
     await pool.query('DELETE FROM income_ledger WHERE loan_id = ?', [l.id]);
     await pool.query('DELETE FROM loans WHERE id = ?', [l.id]);
   }
   await pool.query("DELETE FROM wallets WHERE name = 'LNT wallet'");
-  await pool.query("DELETE FROM members WHERE society_id IN ('LNT-001', 'LNT-002', 'LNT-003')");
+  await pool.query("DELETE FROM members WHERE society_id IN ('LNT-001', 'LNT-002', 'LNT-003') OR society_id LIKE 'LNT-G%'");
   await pool.query("DELETE FROM users WHERE username = 'lnt_admin'");
 }
 
@@ -337,4 +338,30 @@ test('a correction that would leave a later payment paying more than was owed is
   const res = await call('POST', `/loans/${loanId}/adjustments`, staffToken, { date: '2026-10-20', interest_owed: 0, fines_owed: 0, reason: 'test' });
   assert.deepStrictEqual([res.status, res.body.code], [400, 'CORRECTION_OVERPAY']);
   await call('DELETE', `/loans/${loanId}`, staffToken);
+});
+
+test('one member may guarantee loans for up to 10 different borrowers, not 11', async () => {
+  await pool.query('UPDATE wallets SET balance = ? WHERE id = ?', [rs(50000), walletId]);
+  const people = [];
+  for (let i = 0; i <= 12; i++) {
+    const [m] = await pool.query("INSERT INTO members (society_id, full_name, is_active) VALUES (?, ?, 1)", [`LNT-G${String(i).padStart(2, '0')}`, `LNT person ${i}`]);
+    people.push(m.insertId);
+  }
+  const [guarantor, second, ...borrowers] = people; // 11 borrowers
+  // Nine borrowers already backed by the same guarantor
+  for (const b of borrowers.slice(0, 9)) {
+    const [l] = await pool.query(
+      "INSERT INTO loans (member_id, principal_amount, principal_owed, interest_owed, fines_owed, purpose, date_issued, status) VALUES (?, ?, ?, 0, 0, 'LNT loan', '2026-11-01', 'Active')",
+      [b, rs(1000), rs(1000)]
+    );
+    await pool.query('INSERT INTO loan_guarantors (loan_id, member_id) VALUES (?, ?)', [l.insertId, guarantor]);
+  }
+  const issue = (borrower) => call('POST', '/loans', staffToken, {
+    member_id: borrower, principal_amount: rs(1000), purpose: 'LNT loan', date_issued: '2026-11-01', disbursement_wallet_id: walletId, guarantor_ids: [guarantor, second]
+  });
+  const tenth = await issue(borrowers[9]);
+  assert.strictEqual(tenth.status, 200, JSON.stringify(tenth.body));
+  const eleventh = await issue(borrowers[10]);
+  assert.strictEqual(eleventh.status, 400);
+  assert.match(JSON.stringify(eleventh.body), /already guaranteeing loans for 10 other members/);
 });
