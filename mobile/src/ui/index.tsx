@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
@@ -47,6 +47,9 @@ import { EmptyIllustration } from './v2'
 // buttons, the membership card header and hero blocks.
 export function BrandGradient({ rounded = 0, style }: { rounded?: number; style?: StyleProp<ViewStyle> }): React.ReactElement {
   const p = usePalette()
+  // A unique id per instance: on the web, url(#brand) resolved to the first
+  // gradient in the page, often on a hidden screen, and the button painted blank.
+  const id = `brand${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   return (
     <View pointerEvents="none" style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: rounded, overflow: 'hidden' }, style]}>
       {/* pointerEvents on the Svg itself: on Android react-native-svg captures
@@ -54,12 +57,12 @@ export function BrandGradient({ rounded = 0, style }: { rounded?: number; style?
           made gradient buttons only tappable on the label text. */}
       <Svg width="100%" height="100%" pointerEvents="none">
         <Defs>
-          <SvgLinearGradient id="brand" x1="0%" y1="0%" x2="100%" y2="100%">
+          <SvgLinearGradient id={id} x1="0%" y1="0%" x2="100%" y2="100%">
             <Stop offset="0" stopColor={p.gradStart} />
             <Stop offset="1" stopColor={p.gradEnd} />
           </SvgLinearGradient>
         </Defs>
-        <Rect width="100%" height="100%" fill="url(#brand)" />
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
       </Svg>
     </View>
   )
