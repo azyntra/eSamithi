@@ -109,6 +109,7 @@ export function LoanPage({ loanId }: { loanId: number }) {
             {l.member_society_id && l.member_nic ? ' · ' : ''}
             <span className="tnum">{l.member_nic || '—'}</span> · {t('lform.issuedShort')} <span className="tnum">{formatDate(l.date_issued, lang)}</span>
             {l.purpose ? ` · ${l.purpose}` : ''}
+            {l.notes ? ` · ${t('lform.notesLabel')}: ${l.notes}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -201,7 +202,10 @@ export function LoanPage({ loanId }: { loanId: number }) {
                   <TableBody>
                     {l.payments.map((p) => (
                       <TableRow key={p.id}>
-                        <TableCell className="tnum whitespace-nowrap">{formatDate(p.date, lang)}</TableCell>
+                        <TableCell className="tnum whitespace-nowrap">
+                          {formatDate(p.date, lang)}
+                          {p.chosen_principal != null && <div className="text-[11px] font-medium text-muted-foreground">{t('lpay.byHandMark')}</div>}
+                        </TableCell>
                         <TableCell className="font-mono text-[13px]">{p.bill_no || <span className="text-muted-foreground">—</span>}</TableCell>
                         <TableCell className="tnum text-right">{formatCurrency(p.fines_paid)}</TableCell>
                         <TableCell className="tnum text-right">{formatCurrency(p.interest_paid)}</TableCell>

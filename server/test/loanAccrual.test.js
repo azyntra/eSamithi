@@ -136,3 +136,48 @@ test('status follows the figures', () => {
   assert.strictEqual(loanStatus(1, 0, 0), 'Active');
   assert.strictEqual(loanStatus(1, 1, 1), 'Overdue');
 });
+
+// ── Split by hand (chosenPrincipal): fine first, then the chosen principal,
+// then the rest to interest; a split that no longer fits is a misfit ──
+
+test('a split by hand pays the chosen principal and the rest to interest', () => {
+  const payments = [{ id: 1, date: '2026-10-10', amount: rs(12000), chosenPrincipal: rs(10000) }];
+  const r = computeLoan({ opening: OPENING, payments, until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(r.splits.map((s) => [s.fines, s.interest, s.principal, s.byHand]), [[0, rs(2000), rs(10000), true]]);
+  // The 19 Oct interest is on the lower principal, and nothing was left to fine
+  assert.deepStrictEqual([r.principal, r.interest, r.fines], [rs(90000), rs(1800), 0]);
+  assert.deepStrictEqual(r.misfits, []);
+});
+
+test('principal paid before interest leaves the interest to be fined', () => {
+  const payments = [{ id: 1, date: '2026-10-10', amount: rs(10000), chosenPrincipal: rs(10000) }];
+  const r = computeLoan({ opening: OPENING, payments, until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(r.splits.map((s) => [s.fines, s.interest, s.principal]), [[0, 0, rs(10000)]]);
+  assert.deepStrictEqual([r.principal, r.interest, r.fines], [rs(90000), rs(3800), rs(100)]);
+});
+
+test('the fine is always paid first, even when split by hand', () => {
+  // On 25 Oct: fine 100, interest 4,000
+  const ok = computeLoan({ opening: OPENING, payments: [{ id: 1, date: '2026-10-25', amount: rs(1100), chosenPrincipal: rs(1000) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(ok.splits.map((s) => [s.fines, s.interest, s.principal]), [[rs(100), 0, rs(1000)]]);
+  const tooMuch = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-25', amount: rs(1000), chosenPrincipal: rs(1000) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(tooMuch.misfits.map((m) => [m.id, m.reason, m.available]), [['new', 'fine_first', rs(900)]]);
+  // A misfit is split automatically so the figures stay sensible
+  assert.deepStrictEqual(tooMuch.splits.map((s) => [s.fines, s.interest, s.principal]), [[rs(100), rs(900), 0]]);
+});
+
+test('a split by hand cannot pay more interest or principal than was owed', () => {
+  const interest = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-10', amount: rs(5000), chosenPrincipal: rs(1000) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(interest.misfits.map((m) => m.reason), ['interest']);
+  const principal = computeLoan({ opening: { ...OPENING, principal: rs(1000) }, payments: [{ id: 'new', date: '2026-10-10', amount: rs(3000), chosenPrincipal: rs(1500) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(principal.misfits.map((m) => m.reason), ['principal']);
+});
+
+test('an older bill entered later that breaks a split by hand is a misfit of the later payment', () => {
+  // 25 Oct by hand: fine 100, principal 1,000, interest 4,000 (all of it)
+  const later = { id: 1, date: '2026-10-25', amount: rs(5100), chosenPrincipal: rs(1000) };
+  assert.deepStrictEqual(computeLoan({ opening: OPENING, payments: [later], until: '2026-10-31', ...RATES }).misfits, []);
+  // A 10 Oct bill pays September's interest: on 25 Oct only 2,000 interest is owed
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-10', amount: rs(2000) }, later], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(r.misfits.map((m) => [m.id, m.reason]), [[1, 'interest']]);
+});

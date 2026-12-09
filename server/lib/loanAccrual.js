@@ -15,6 +15,11 @@ const { societyToday } = require('./attendance');
 //   - a payment pays fines, then interest, then principal, using the balance
 //     on the payment's own date. A payment dated on the charge day counts as
 //     on time: it is applied before that day's charge.
+//   - a payment *split by hand* (chosen_principal set) still pays the fine
+//     first; then the capital the officer chose, and the rest to interest.
+//     That choice never moves: if a later change (an older bill entered, a
+//     correction, an undo) would leave it not fitting the balance on its date,
+//     it is listed in `misfits` and the routes refuse that change.
 //
 // So a paper bill entered weeks late, with its real date, gives exactly the
 // figures it would have given on the day. The stored principal_owed,
@@ -68,14 +73,17 @@ function loanStatus(principal, interest, fines) {
 // ── The pure calculation ─────────────────────────────────────────
 // opening:  { principal, interest, fines, chargeDate, anchorDay } in cents;
 //           chargeDate is the last charge already inside the figures.
-// payments: [{ id, date, amount }] — sorted by date, then entry order.
+// payments: [{ id, date, amount, chosenPrincipal? }] — sorted by date, then
+//           entry order. chosenPrincipal (cents) marks a split by hand.
 // adjustments: [{ id, date, after, interest, fines }] — `after` is the last
 //           payment id entered before it was saved; interest/fines null means
 //           "leave as it is". Id 'new' (and after null) means "not saved yet".
 // until:    charges falling on or before this date are applied.
 // Returns the balance, the last charge applied, and for every payment the
 // balance just before it and how it was split. A payment larger than what was
-// owed on its date pays off what it can and is listed in `overpaid`.
+// owed on its date pays off what it can and is listed in `overpaid`. A split
+// by hand that does not fit is listed in `misfits` (and, so the figures stay
+// sensible, split automatically instead).
 // One timeline of payments and corrections. On the same date, a correction
 // comes after the payments entered before it was saved; a payment not saved
 // yet comes after everything already saved, and a correction not saved yet
@@ -119,6 +127,7 @@ function computeLoan({ opening, payments = [], adjustments = [], until, interest
 
   const splits = [];
   const overpaid = [];
+  const misfits = [];
   const corrections = [];
   for (const p of orderEvents(payments, adjustments)) {
     while (next < p.date && next <= until) charge();
@@ -134,17 +143,32 @@ function computeLoan({ opening, payments = [], adjustments = [], until, interest
     if (remaining > owed) overpaid.push({ id: p.id, date: p.date, amount: remaining, owed });
     const finesPaid = Math.min(remaining, fines);
     remaining -= finesPaid;
-    const interestPaid = Math.min(remaining, interest);
-    remaining -= interestPaid;
-    const principalPaid = Math.min(remaining, principal);
+    let interestPaid;
+    let principalPaid;
+    const chosen = p.chosenPrincipal == null ? null : Math.round(Number(p.chosenPrincipal));
+    if (chosen != null) {
+      // Fine first (above), then the chosen capital, then the rest to interest
+      const misfit =
+        chosen > remaining ? 'fine_first' : chosen > principal ? 'principal' : remaining - chosen > interest ? 'interest' : null;
+      if (misfit) {
+        misfits.push({ id: p.id, date: p.date, reason: misfit, chosen, available: remaining, before });
+      } else {
+        principalPaid = chosen;
+        interestPaid = remaining - chosen;
+      }
+    }
+    if (principalPaid == null) {
+      interestPaid = Math.min(remaining, interest);
+      principalPaid = Math.min(remaining - interestPaid, principal);
+    }
     fines -= finesPaid;
     interest -= interestPaid;
     principal -= principalPaid;
-    splits.push({ id: p.id, date: p.date, before, fines: finesPaid, interest: interestPaid, principal: principalPaid });
+    splits.push({ id: p.id, date: p.date, before, fines: finesPaid, interest: interestPaid, principal: principalPaid, byHand: chosen != null });
   }
   while (next <= until) charge();
 
-  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, corrections };
+  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, misfits, corrections };
 }
 
 // Undo the monthly charges that fell after `cutoff` (exclusive), assuming no
@@ -210,12 +234,12 @@ async function loadLoan(conn, loanId, { lock = true } = {}) {
 async function loadReplayPayments(conn, loanId) {
   const [rows] = await conn.query(
     `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') AS date, amount, principal_paid, interest_paid, fines_paid,
-            income_ledger_id, fine_ledger_id, payment_method, wallet_id, notes, bill_no
+            income_ledger_id, fine_ledger_id, payment_method, wallet_id, notes, bill_no, chosen_principal
      FROM loan_payments WHERE loan_id = ? AND in_opening = 0
      ORDER BY date ASC, id ASC`,
     [loanId]
   );
-  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+  return rows.map((r) => ({ ...r, amount: Number(r.amount), chosenPrincipal: r.chosen_principal == null ? null : Number(r.chosen_principal) }));
 }
 
 // Balance corrections, in the shape computeLoan takes
@@ -315,16 +339,20 @@ async function syncLoan(conn, loanId, rates, { today = societyToday() } = {}) {
 
 // What a payment of `amount` on `date` would do, without writing anything:
 // the balance on that date, the split, and whether it (or a later payment it
-// pushes forward) would pay more than was owed.
-async function previewPayment(conn, loanId, { date, amount }, rates, { today = societyToday() } = {}) {
+// pushes forward) would pay more than was owed or leave a split by hand not
+// fitting. `chosenPrincipal` splits it by hand. With `without` (a payment id)
+// and no date, it shows what undoing that payment would do instead.
+async function previewPayment(conn, loanId, { date, amount, chosenPrincipal = null, without = null }, rates, { today = societyToday() } = {}) {
   const loan = await loadLoan(conn, loanId, { lock: false });
   if (!loan) return null;
-  const payments = await loadReplayPayments(conn, loanId);
+  let payments = await loadReplayPayments(conn, loanId);
+  if (without != null) payments = payments.filter((p) => Number(p.id) !== Number(without));
   const adjustments = await loadAdjustments(conn, loanId);
-  const result = computeLoan({ opening: openingOf(loan), payments: [...payments, { id: 'new', date, amount }], adjustments, until: today, ...rates });
-  const split = result.splits.find((s) => s.id === 'new');
-  const later = payments.filter((p) => p.date > date).length;
-  return { loan, split, result, later, overpaid: result.overpaid };
+  const all = date ? [...payments, { id: 'new', date, amount, chosenPrincipal }] : payments;
+  const result = computeLoan({ opening: openingOf(loan), payments: all, adjustments, until: today, ...rates });
+  const split = result.splits.find((s) => s.id === 'new') || null;
+  const later = date ? payments.filter((p) => p.date > date).length : 0;
+  return { loan, split, result, later, overpaid: result.overpaid, misfits: result.misfits };
 }
 
 // What a balance correction would do, without writing anything. `change` is
@@ -341,7 +369,7 @@ async function previewAdjustment(conn, loanId, change, rates, { today = societyT
   const result = computeLoan({ opening: openingOf(loan), payments, adjustments, until: today, ...rates });
   const correction = result.corrections.find((c) => c.id === 'new') || null;
   const lastPayment = payments.reduce((m, p) => Math.max(m, Number(p.id)), 0);
-  return { loan, correction, result, overpaid: result.overpaid, lastPayment, later: payments.filter((p) => change.date && p.date > change.date).length };
+  return { loan, correction, result, overpaid: result.overpaid, misfits: result.misfits, lastPayment, later: payments.filter((p) => change.date && p.date > change.date).length };
 }
 
 // Kept for the callers that only need "bring this loan up to date"

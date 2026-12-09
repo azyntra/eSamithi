@@ -26,6 +26,7 @@ const schema = z
     principal: z.string().refine((v) => rupeesToCents(v) > 0, 'lform.principalGtZero'),
     wallet_id: z.string().min(1, 'wform.selectWallet'),
     purpose: z.string().trim().min(1, 'lform.purposeOfLoan').max(255),
+    notes: z.string().trim().max(255),
     guarantor1: z.number().nullable(),
     guarantor2: z.number().nullable()
   })
@@ -48,7 +49,7 @@ export function IssueLoanSheet({ open, onOpenChange, loans, headerSlot, onIssued
   // "0" is a valid setting that disables the cap; only a missing one falls back
   const maxLoanLimit = Number(settings.data?.max_loan_limit ?? 100000) || 0
 
-  const defaults = (): Values => ({ member_id: null, date_issued: today, principal: '', wallet_id: '', purpose: '', guarantor1: null, guarantor2: null })
+  const defaults = (): Values => ({ member_id: null, date_issued: today, principal: '', wallet_id: '', purpose: '', notes: '', guarantor1: null, guarantor2: null })
   const { control, register, handleSubmit, watch, reset, setError, formState } = useForm<Values>({ resolver: zodResolver(schema) as Resolver<Values>, defaultValues: defaults() })
   const msg = (k?: string) => (k ? t(k as TranslationKey) : undefined)
   useEffect(() => {
@@ -72,6 +73,7 @@ export function IssueLoanSheet({ open, onOpenChange, loans, headerSlot, onIssued
         member_id: v.member_id!,
         principal_amount: principal,
         purpose: v.purpose.trim(),
+        notes: v.notes.trim() || null,
         date_issued: v.date_issued,
         disbursement_wallet_id: Number(v.wallet_id),
         guarantor_ids: [v.guarantor1!, v.guarantor2!]
@@ -122,9 +124,12 @@ export function IssueLoanSheet({ open, onOpenChange, loans, headerSlot, onIssued
           </Field>
         </div>
 
-        <Field label={t('lform.purposeOfLoan')} required error={msg(formState.errors.purpose?.message)}>
-          {({ id, invalid }) => <Input id={id} placeholder={t('lform.purposePlaceholder')} aria-invalid={invalid || undefined} {...register('purpose')} />}
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('lform.purposeOfLoan')} required error={msg(formState.errors.purpose?.message)}>
+            {({ id, invalid }) => <Input id={id} placeholder={t('lform.purposePlaceholder')} aria-invalid={invalid || undefined} {...register('purpose')} />}
+          </Field>
+          <Field label={t('lform.notesLabel')}>{({ id }) => <Input id={id} maxLength={255} placeholder={t('lform.migrateNotesPlaceholder')} {...register('notes')} />}</Field>
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('lform.guarantor1')} required error={msg(formState.errors.guarantor1?.message)}>

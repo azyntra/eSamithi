@@ -806,6 +806,24 @@ async function loanAdjustments(pool) {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 }
 
+// Office notes on a new loan, e.g. the paper ledger book page (9 Dec 2026).
+// Existing (migrated) loans keep theirs in purpose. Never sent to members.
+async function loanNotes(pool) {
+  const [rows] = await pool.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loans' AND COLUMN_NAME = 'notes'`
+  );
+  if (rows.length === 0) await pool.query('ALTER TABLE loans ADD COLUMN notes VARCHAR(255) NULL DEFAULT NULL');
+}
+
+// A loan repayment split by hand (9 Dec 2026): the capital part the officer
+// chose. NULL = split automatically (fine → interest → capital).
+async function loanPaymentSplit(pool) {
+  const [rows] = await pool.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loan_payments' AND COLUMN_NAME = 'chosen_principal'`
+  );
+  if (rows.length === 0) await pool.query('ALTER TABLE loan_payments ADD COLUMN chosen_principal BIGINT NULL DEFAULT NULL');
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -831,5 +849,7 @@ module.exports = [
   { id: '024_meeting_agendas', up: meetingAgendas },
   { id: '025_member_web_push', up: memberWebPush },
   { id: '026_loan_opening', up: loanOpening },
-  { id: '027_loan_adjustments', up: loanAdjustments }
+  { id: '027_loan_adjustments', up: loanAdjustments },
+  { id: '028_loan_notes', up: loanNotes },
+  { id: '029_loan_payment_split', up: loanPaymentSplit }
 ];

@@ -22,7 +22,9 @@ import { memberLabel } from '@/lib/members'
 // Repayments are applied fine → interest → principal on the balance of the
 // payment's own date. The server works that balance out (a paper bill entered
 // late is split as it would have been on the day) and the dialog shows it,
-// with the split, before the officer commits (FR-6.4).
+// with the split, before the officer commits (FR-6.4). "Split by hand" lets the
+// officer choose the principal part instead: the fine is still paid first and
+// whatever is left after the principal pays interest.
 export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan | null; onOpenChange: (o: boolean) => void; onRepaid?: (r: RepayResult) => void }) {
   const { t, lang } = useT()
   const wallets = useWallets()
@@ -34,6 +36,8 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
   const [date, setDate] = useState(todayIso())
   const [billNo, setBillNo] = useState('')
   const [notes, setNotes] = useState('')
+  const [byHand, setByHand] = useState(false)
+  const [principalPart, setPrincipalPart] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [correcting, setCorrecting] = useState<CorrectField | null>(null)
   const open = Boolean(loan)
@@ -46,23 +50,31 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
       setDate(todayIso())
       setBillNo('')
       setNotes('')
+      setByHand(false)
+      setPrincipalPart('')
       setError(null)
       setCorrecting(null)
     }
   }, [open])
 
   const cents = Math.max(0, rupeesToCents(amount))
-  const debouncedCents = useDebouncedValue(cents, 250)
-  const preview = useRepayPreview(loan?.id ?? 0, date, debouncedCents, open)
+  const chosen = byHand ? Math.max(0, rupeesToCents(principalPart)) : null
+  const debounced = useDebouncedValue(`${cents}|${chosen ?? ''}`, 250)
+  const settled = debounced === `${cents}|${chosen ?? ''}`
+  const [debouncedCents, debouncedChosen] = debounced.split('|').map((v) => (v === '' ? null : Number(v)))
+  const preview = useRepayPreview(loan?.id ?? 0, date, debouncedCents ?? 0, open, debouncedChosen)
   const p = preview.data && preview.data.date === date ? preview.data : null
+  const fresh = p && settled && Boolean(p.by_hand) === byHand ? p : null
   // Until the server answers, today's figures (the same thing when the date is today)
   const owed = p ? p.before : loan ? { fines_owed: loan.fines_owed, interest_owed: loan.interest_owed, principal_owed: loan.principal_owed } : { fines_owed: 0, interest_owed: 0, principal_owed: 0 }
   const totalOwed = balanceOf(owed)
-  const fines = p && debouncedCents === cents ? p.allocation.fines_paid : Math.min(cents, owed.fines_owed)
-  const interest = p && debouncedCents === cents ? p.allocation.interest_paid : Math.min(cents - fines, owed.interest_owed)
-  const principal = p && debouncedCents === cents ? p.allocation.principal_paid : Math.min(cents - fines - interest, owed.principal_owed)
+  const fines = fresh ? fresh.allocation.fines_paid : Math.min(cents, owed.fines_owed)
+  const interest = fresh ? fresh.allocation.interest_paid : chosen != null ? Math.max(0, cents - fines - chosen) : Math.min(cents - fines, owed.interest_owed)
+  const principal = fresh ? fresh.allocation.principal_paid : chosen != null ? chosen : Math.min(cents - fines - interest, owed.principal_owed)
   const dateError = preview.isError ? errorMessage(preview.error) : null
-  const serverError = p && debouncedCents === cents ? p.error : null
+  const serverError = fresh ? fresh.error : null
+  // "All to principal": everything after the fine, up to the principal owed
+  const allToPrincipal = Math.max(0, Math.min(cents - Math.min(cents, owed.fines_owed), owed.principal_owed))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -73,7 +85,7 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
     if (cents > totalOwed) return setError(t('lform.exceedsOutstanding', { total: formatCurrency(totalOwed) }))
     if (serverError) return setError(serverError)
     try {
-      const r = await repay.mutateAsync({ amount: cents, wallet_id: Number(walletId), payment_method: method, date, bill_no: billNo.trim() || null, notes: notes.trim() || null })
+      const r = await repay.mutateAsync({ amount: cents, wallet_id: Number(walletId), payment_method: method, date, bill_no: billNo.trim() || null, notes: notes.trim() || null, ...(chosen != null ? { principal_part: chosen } : {}) })
       toast.success(r.status === 'Paid' ? t('lform.fullySettled') : t('lform.repayRecorded'))
       onRepaid?.(r)
       onOpenChange(false)
@@ -150,11 +162,48 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
             </div>
 
             {cents > 0 && (
-              <div className="rounded-xl border border-dashed border-border px-4 py-3">
-                <div className="mb-1 text-xs font-semibold text-primary">{t('lform.autoAllocation')}</div>
+              <div className="rounded-xl border border-dashed border-border px-4 py-3" data-testid="repay-split">
+                <div className="mb-1 flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-primary">{byHand ? t('lpay.handAllocation') : t('lform.autoAllocation')}</span>
+                  <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={byHand}
+                      onChange={(e) => {
+                        setByHand(e.target.checked)
+                        // Start from the automatic split, so nothing jumps
+                        if (e.target.checked) setPrincipalPart(principal > 0 ? (principal / 100).toFixed(2) : '')
+                        setError(null)
+                      }}
+                    />
+                    {t('lpay.splitByHand')}
+                  </label>
+                </div>
                 <BalanceRow editLabel={editLabel} label={t('lform.appliedFine')} value={fines} />
-                <BalanceRow editLabel={editLabel} label={t('lform.appliedInterest')} value={interest} />
-                <BalanceRow editLabel={editLabel} label={t('lform.appliedPrincipal')} value={principal} />
+                {byHand ? (
+                  <>
+                    <div className="flex items-center justify-between gap-3 py-1 text-sm">
+                      <Label htmlFor="repay-principal" className="font-normal text-muted-foreground">{t('lpay.principalPart')}</Label>
+                      <div className="flex items-center gap-2">
+                        <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => { setPrincipalPart((allToPrincipal / 100).toFixed(2)); setError(null) }}>
+                          {t('lpay.allToPrincipal')}
+                        </Button>
+                        <div className="w-40">
+                          <RupeeInput id="repay-principal" value={principalPart} onChange={(v) => { setPrincipalPart(v); setError(null) }} max={owed.principal_owed / 100} aria-invalid={serverError ? true : undefined} />
+                        </div>
+                      </div>
+                    </div>
+                    <BalanceRow editLabel={editLabel} label={t('lform.appliedInterest')} value={interest} />
+                    <p className="mt-1 text-xs text-subtle-foreground">{t('lpay.splitByHandHint')}</p>
+                  </>
+                ) : (
+                  <>
+                    <BalanceRow editLabel={editLabel} label={t('lform.appliedInterest')} value={interest} />
+                    <BalanceRow editLabel={editLabel} label={t('lform.appliedPrincipal')} value={principal} />
+                  </>
+                )}
+                {serverError && !error && <p className="mt-1 text-xs font-medium text-danger">{serverError}</p>}
                 <p className="mt-1 text-xs text-subtle-foreground">{t('lform.allocationNote')}</p>
                 {p && p.later_payments > 0 && <p className="mt-1 text-xs font-medium text-warning">{t('lpay.laterResplit', { count: p.later_payments })}</p>}
               </div>

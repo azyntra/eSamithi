@@ -254,9 +254,14 @@ test('a new loan starts from its principal on the issue date', async () => {
   await pool.query('UPDATE wallets SET balance = ? WHERE id = ?', [rs(50000), walletId]);
   const [g] = await pool.query("INSERT INTO members (society_id, full_name, is_active) VALUES ('LNT-002', 'LNT guarantor 1', 1), ('LNT-003', 'LNT guarantor 2', 1)");
   const res = await call('POST', '/loans', staffToken, {
-    member_id: memberId, principal_amount: rs(10000), purpose: 'LNT loan', date_issued: '2026-11-01', disbursement_wallet_id: walletId, guarantor_ids: [g.insertId, g.insertId + 1]
+    member_id: memberId, principal_amount: rs(10000), purpose: 'LNT loan', notes: '  Ledger book page 42  ', date_issued: '2026-11-01', disbursement_wallet_id: walletId, guarantor_ids: [g.insertId, g.insertId + 1]
   });
   assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+  // The office note is kept and shown to staff, never to the member
+  const detail = await call('GET', `/loans/${res.body.id}`, staffToken);
+  assert.strictEqual((detail.body.loan ?? detail.body).notes, 'Ledger book page 42');
+  const mine = await call('GET', `/me/loans/${res.body.id}`, memberToken);
+  assert.ok(!JSON.stringify(mine.body).includes('Ledger book page'), JSON.stringify(mine.body));
   const [[l]] = await pool.query("SELECT opening_principal, opening_interest, opening_fines, DATE_FORMAT(opening_charge_date, '%Y-%m-%d') AS d FROM loans WHERE id = ?", [res.body.id]);
   assert.deepStrictEqual([Number(l.opening_principal), Number(l.opening_interest), Number(l.opening_fines), l.d], [rs(10000), 0, 0, '2026-11-01']);
   await pool.query('DELETE FROM loan_guarantors WHERE loan_id = ?', [res.body.id]);
@@ -338,6 +343,64 @@ test('a correction that would leave a later payment paying more than was owed is
   const res = await call('POST', `/loans/${loanId}/adjustments`, staffToken, { date: '2026-10-20', interest_owed: 0, fines_owed: 0, reason: 'test' });
   assert.deepStrictEqual([res.status, res.body.code], [400, 'CORRECTION_OVERPAY']);
   await call('DELETE', `/loans/${loanId}`, staffToken);
+});
+
+test('a repayment split by hand keeps the chosen principal, and its income follows the split', async () => {
+  const loanId = await seedLoan();
+  const preview = await call('GET', `/loans/${loanId}/preview?date=2026-10-10&amount=${rs(12000)}&principal_part=${rs(10000)}`, staffToken);
+  assert.deepStrictEqual([preview.body.allocation, preview.body.by_hand, preview.body.error], [{ fines_paid: 0, interest_paid: rs(2000), principal_paid: rs(10000) }, true, null]);
+  const res = await call('POST', `/loans/${loanId}/repay`, staffToken, { amount: rs(12000), principal_part: rs(10000), wallet_id: walletId, date: '2026-10-10' });
+  assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+  assert.deepStrictEqual(res.body.allocation, { fines_paid: 0, interest_paid: rs(2000), principal_paid: rs(10000) });
+  const rows = await payRows(loanId);
+  assert.deepStrictEqual(rows.filter((r) => !r.in_opening).map((r) => [Number(r.principal_paid), Number(r.interest_paid)]), [[rs(10000), rs(2000)]]);
+  assert.deepStrictEqual((await ledgerRows(loanId)).map((r) => [r.code, r.amount]), [['loan_interest', rs(2000)]]);
+  const detail = await call('GET', `/loans/${loanId}`, staffToken);
+  assert.strictEqual(detail.body.payments.find((p) => !p.in_opening).chosen_principal, rs(10000));
+  await call('DELETE', `/loans/${loanId}`, staffToken);
+});
+
+test('a split by hand that does not fit is refused with the reason', async () => {
+  const loanId = await seedLoan();
+  // 10 Oct: interest owed 2,000; putting only 1,000 of 5,000 in principal leaves 4,000 for interest
+  const preview = await call('GET', `/loans/${loanId}/preview?date=2026-10-10&amount=${rs(5000)}&principal_part=${rs(1000)}`, staffToken);
+  assert.match(preview.body.error, /interest part/);
+  const res = await call('POST', `/loans/${loanId}/repay`, staffToken, { amount: rs(5000), principal_part: rs(1000), wallet_id: walletId, date: '2026-10-10' });
+  assert.deepStrictEqual([res.status, res.body.code], [400, 'SPLIT_INTEREST']);
+  // 25 Oct: the fine of 100 comes first
+  const fine = await call('POST', `/loans/${loanId}/repay`, staffToken, { amount: rs(1000), principal_part: rs(1000), wallet_id: walletId, date: '2026-10-25' });
+  assert.deepStrictEqual([fine.status, fine.body.code], [400, 'SPLIT_FINE_FIRST']);
+  const bad = await call('POST', `/loans/${loanId}/repay`, staffToken, { amount: rs(1000), principal_part: rs(2000), wallet_id: walletId, date: '2026-10-25' });
+  assert.deepStrictEqual([bad.status, bad.body.code], [400, 'BAD_SPLIT']);
+  assert.strictEqual((await payRows(loanId)).filter((r) => !r.in_opening).length, 0);
+  await call('DELETE', `/loans/${loanId}`, staffToken);
+});
+
+test('an older bill, an undo or a correction that would break a later split by hand is refused', async () => {
+  // Later bill on 25 Oct by hand: fine 100, principal 1,000, interest 4,000
+  const a = await seedLoan();
+  const later = await call('POST', `/loans/${a}/repay`, staffToken, { amount: rs(5100), principal_part: rs(1000), wallet_id: walletId, date: '2026-10-25' });
+  assert.strictEqual(later.status, 200, JSON.stringify(later.body));
+  // An older bill on 10 Oct would leave only 2,000 interest owed on 25 Oct
+  const older = await call('POST', `/loans/${a}/repay`, staffToken, { amount: rs(2000), wallet_id: walletId, date: '2026-10-10' });
+  assert.deepStrictEqual([older.status, older.body.code], [400, 'SPLIT_LATER']);
+  // So would a correction of the interest on 20 Oct
+  const fix = await call('POST', `/loans/${a}/adjustments`, staffToken, { date: '2026-10-20', interest_owed: rs(3000), reason: 'paper book' });
+  assert.deepStrictEqual([fix.status, fix.body.code], [400, 'SPLIT_LATER']);
+  await call('DELETE', `/loans/${a}`, staffToken);
+
+  // Undo: with the 10 Oct bill in, 25 Oct has no fine and all 1,000 can go to principal
+  const b = await seedLoan();
+  const first = await call('POST', `/loans/${b}/repay`, staffToken, { amount: rs(2000), wallet_id: walletId, date: '2026-10-10' });
+  const second = await call('POST', `/loans/${b}/repay`, staffToken, { amount: rs(1000), principal_part: rs(1000), wallet_id: walletId, date: '2026-10-25' });
+  assert.strictEqual(second.status, 200, JSON.stringify(second.body));
+  // Undoing 10 Oct would bring back a fine the 25 Oct payment has no room for
+  const undo = await call('DELETE', `/loans/${b}/payments/${first.body.id}`, staffToken);
+  assert.deepStrictEqual([undo.status, undo.body.code], [400, 'SPLIT_LATER']);
+  // Undoing the split payment itself is fine
+  const undoLater = await call('DELETE', `/loans/${b}/payments/${second.body.id}`, staffToken);
+  assert.strictEqual(undoLater.status, 200, JSON.stringify(undoLater.body));
+  await call('DELETE', `/loans/${b}`, staffToken);
 });
 
 test('one member may guarantee loans for up to 10 different borrowers, not 11', async () => {

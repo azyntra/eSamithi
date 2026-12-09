@@ -77,7 +77,8 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         l.member_name?.toLowerCase().includes(query) ||
         l.member_nic?.toLowerCase().includes(query) ||
         String(l.member_society_id ?? '').toLowerCase().includes(query) ||
-        l.purpose?.toLowerCase().includes(query)
+        l.purpose?.toLowerCase().includes(query) ||
+        l.notes?.toLowerCase().includes(query)
     )
   }, [rows, q])
 

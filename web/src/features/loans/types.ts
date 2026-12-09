@@ -9,6 +9,7 @@ export interface Loan {
   interest_owed: number
   fines_owed: number
   purpose: string | null
+  notes?: string | null
   date_issued: string
   status: LoanStatus
   is_migrated: number
@@ -51,6 +52,8 @@ export interface LoanPayment {
   amount?: number | null
   /** 1 = already inside the starting figures: never re-split or undone */
   in_opening?: number
+  /** Split by hand: the principal part the officer chose (the fine is paid first) */
+  chosen_principal?: number | null
   wallet_id: number | null
   income_ledger_id: number | null
 }
@@ -99,6 +102,7 @@ export interface IssueLoanPayload {
   member_id: number
   principal_amount: number
   purpose: string
+  notes?: string | null
   date_issued: string
   disbursement_wallet_id: number
   guarantor_ids: number[]
@@ -124,6 +128,8 @@ export interface RepayPayload {
   date: string
   bill_no: string | null
   notes: string | null
+  /** Split by hand: the principal part; leave out to split automatically */
+  principal_part?: number | null
 }
 
 export interface RepayResult {
@@ -138,6 +144,7 @@ export interface RepayPreview {
   date: string
   before: { principal_owed: number; interest_owed: number; fines_owed: number }
   allocation: { fines_paid: number; interest_paid: number; principal_paid: number }
+  by_hand?: boolean
   later_payments: number
   error: string | null
 }

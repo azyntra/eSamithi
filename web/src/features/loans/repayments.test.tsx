@@ -39,6 +39,7 @@ const DETAIL: LoanDetail = {
 }
 
 const previews: string[] = []
+const repaid: unknown[] = []
 const undone: string[] = []
 const corrected: unknown[] = []
 const uncorrected: string[] = []
@@ -51,14 +52,31 @@ mockApi(
     const date = url.searchParams.get('date') ?? ''
     previews.push(`${date}:${url.searchParams.get('amount')}`)
     if (date < '2026-09-19') return HttpResponse.json({ error: "Payments dated before 2026-09-19 are already part of this loan's starting figures" }, { status: 400 })
+    const amount = Number(url.searchParams.get('amount'))
+    const part = url.searchParams.get('principal_part')
     // October: one month's interest owed, no fine yet
+    if (part != null) {
+      const interest = amount - Number(part)
+      return HttpResponse.json({
+        date,
+        before: { principal_owed: rs(100000), interest_owed: rs(2000), fines_owed: 0 },
+        allocation: { fines_paid: 0, interest_paid: Math.min(interest, rs(2000)), principal_paid: Number(part) },
+        by_hand: true,
+        later_payments: 0,
+        error: interest > rs(2000) ? 'The interest part (Rs. 4,000.00) is more than the interest owed on 2026-10-17 (Rs. 2,000.00). Put more in capital.' : null
+      })
+    }
     return HttpResponse.json({
       date,
       before: { principal_owed: rs(100000), interest_owed: rs(2000), fines_owed: 0 },
-      allocation: { fines_paid: 0, interest_paid: Math.min(Number(url.searchParams.get('amount')), rs(2000)), principal_paid: 0 },
+      allocation: { fines_paid: 0, interest_paid: Math.min(amount, rs(2000)), principal_paid: 0 },
       later_payments: 1,
       error: null
     })
+  }),
+  http.post(api('/loans/7/repay'), async ({ request }) => {
+    repaid.push(await request.json())
+    return HttpResponse.json({ success: true, id: 50, allocation: { fines_paid: 0, interest_paid: 0, principal_paid: rs(10000) }, status: 'Active' })
   }),
   http.post(api('/loans/7/adjustments'), async ({ request }) => {
     corrected.push(await request.json())
@@ -93,6 +111,32 @@ describe('recording a paper bill with its real date', () => {
     fireEvent.change(screen.getByLabelText(/^date/i), { target: { value: '2026-09-01' } })
     expect(await screen.findByText(/already part of this loan's starting figures/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /record repayment/i })).toBeDisabled()
+  })
+})
+
+describe('splitting a repayment by hand', () => {
+  it('pays the fine first, takes the principal the officer chose, and sends it', async () => {
+    renderWithApp(<RepayLoanDialog loan={LOAN} onOpenChange={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^date/i), { target: { value: '2026-10-17' } })
+    await userEvent.type(screen.getByLabelText(/repayment amount/i), '5000')
+    const split = await screen.findByTestId('repay-split')
+    await userEvent.click(within(split).getByLabelText(/split by hand/i))
+    const principal = within(split).getByLabelText(/to principal/i)
+
+    // Too little to principal leaves more interest than was owed: the server says why
+    await userEvent.clear(principal)
+    await userEvent.type(principal, '1000')
+    expect(await within(split).findByText(/put more in capital/i)).toBeInTheDocument()
+
+    await userEvent.click(within(split).getByRole('button', { name: /all to principal/i }))
+    await waitFor(() => expect(principal).toHaveValue('5,000.00'))
+    await waitFor(() => expect(within(split).queryByText(/put more in capital/i)).not.toBeInTheDocument())
+    expect(within(split).getByText(/applied to interest/i).nextSibling).toHaveTextContent('Rs. 0.00')
+
+    await userEvent.selectOptions(screen.getByLabelText(/deposit to wallet/i), '1')
+    await userEvent.click(screen.getByRole('button', { name: /record repayment/i }))
+    await waitFor(() => expect(repaid).toHaveLength(1))
+    expect(repaid[0]).toMatchObject({ amount: rs(5000), principal_part: rs(5000), date: '2026-10-17' })
   })
 })
 

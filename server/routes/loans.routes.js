@@ -124,10 +124,10 @@ router.post('/', async (req, res, next) => {
     // accrual_day pins the monthly charge to the issue day-of-month so it never
     // drifts through short months (see migration 012).
     const [result] = await conn.query(
-      `INSERT INTO loans (member_id, principal_amount, principal_owed, interest_owed, fines_owed, purpose, date_issued, status, is_migrated, last_accrual_date, accrual_day, disbursement_wallet_id,
+      `INSERT INTO loans (member_id, principal_amount, principal_owed, interest_owed, fines_owed, purpose, notes, date_issued, status, is_migrated, last_accrual_date, accrual_day, disbursement_wallet_id,
                           opening_principal, opening_interest, opening_fines, opening_charge_date)
-       VALUES (?, ?, ?, 0, 0, ?, ?, 'Active', 0, ?, DAY(?), ?, ?, 0, 0, ?)`,
-      [d.member_id, d.principal_amount, d.principal_amount, d.purpose || null, d.date_issued, d.date_issued, d.date_issued, d.disbursement_wallet_id, d.principal_amount, d.date_issued]
+       VALUES (?, ?, ?, 0, 0, ?, ?, ?, 'Active', 0, ?, DAY(?), ?, ?, 0, 0, ?)`,
+      [d.member_id, d.principal_amount, d.principal_amount, d.purpose || null, String(d.notes ?? '').trim().slice(0, 255) || null, d.date_issued, d.date_issued, d.date_issued, d.disbursement_wallet_id, d.principal_amount, d.date_issued]
     );
     const loanId = result.insertId;
 
@@ -278,6 +278,33 @@ function overpayError(overpaid) {
   return fail(400, `This payment would make the later payment of ${first.date} more than was owed then. Check the dates and amounts.`, 'OVERPAY_LATER');
 }
 
+// A split by hand that does not fit the balance on its date (lib/loanAccrual.js
+// `misfits`): the new payment's own split, or a later one this change would
+// break. A split chosen by hand never moves, so the change is refused.
+function misfitError(misfits) {
+  const m = misfits[0];
+  if (m.id !== 'new') {
+    return fail(400, `This would no longer fit the split chosen by hand for the payment of ${m.date}. Undo that payment first, then enter it again.`, 'SPLIT_LATER');
+  }
+  if (m.reason === 'fine_first') {
+    return fail(400, `The fine of ${rupees(m.before.fines)} is paid first, so only ${rupees(m.available)} is left for interest and capital`, 'SPLIT_FINE_FIRST');
+  }
+  if (m.reason === 'principal') {
+    return fail(400, `The capital part is more than the capital owed on ${m.date} (${rupees(m.before.principal)})`, 'SPLIT_PRINCIPAL');
+  }
+  return fail(400, `The interest part (${rupees(m.available - m.chosen)}) is more than the interest owed on ${m.date} (${rupees(m.before.interest)}). Put more in capital.`, 'SPLIT_INTEREST');
+}
+
+// The capital part of a payment split by hand, in cents; null = split automatically
+function chosenPrincipalOf(v, amount) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw fail(400, 'The capital part must be zero or more', 'BAD_SPLIT');
+  const c = Math.round(n);
+  if (c > amount) throw fail(400, 'The capital part cannot be more than the payment', 'BAD_SPLIT');
+  return c;
+}
+
 // GET /api/v1/loans/:id/preview?date=&amount= — the balance on that date and
 // how a payment would be split, before anything is recorded. A GET, so a
 // view-only login can see it too; it writes nothing.
@@ -287,19 +314,23 @@ router.get('/:id(\\d+)/preview', async (req, res, next) => {
     const loanId = parseInt(req.params.id);
     const date = String(req.query.date || '');
     const amount = Math.max(0, Math.round(Number(req.query.amount) || 0));
+    // ?principal_part= previews a split by hand; past the payment it is left to
+    // the error below rather than refused, so the dialog can say why
+    const chosen = req.query.principal_part === undefined || req.query.principal_part === '' ? null : Math.max(0, Math.round(Number(req.query.principal_part) || 0));
     const today = societyToday();
     const loan = await loadLoan(pool, loanId, { lock: false });
     if (!loan) throw fail(404, 'Loan not found');
     checkPaymentDate(loan, date, today);
     const rates = await getRates(pool);
-    const p = await previewPayment(pool, loanId, { date, amount }, rates, { today });
+    const p = await previewPayment(pool, loanId, { date, amount, chosenPrincipal: chosen }, rates, { today });
     const before = p.split.before;
     res.json({
       date,
       before: { principal_owed: before.principal, interest_owed: before.interest, fines_owed: before.fines },
       allocation: { fines_paid: p.split.fines, interest_paid: p.split.interest, principal_paid: p.split.principal },
+      by_hand: chosen != null,
       later_payments: p.later,
-      error: p.overpaid.length > 0 ? overpayError(p.overpaid).message : null
+      error: p.overpaid.length > 0 ? overpayError(p.overpaid).message : p.misfits.length > 0 ? misfitError(p.misfits).message : null
     });
   } catch (err) { next(err); }
 });
@@ -347,13 +378,16 @@ router.post('/:id/repay', async (req, res, next) => {
     }
 
     const payment = Math.round(Number(amount));
-    const check = await previewPayment(conn, loanId, { date, amount: payment }, rates, { today });
+    // Split by hand: the capital part the officer chose (the fine is still paid first)
+    const chosenPrincipal = chosenPrincipalOf(req.body.principal_part, payment);
+    const check = await previewPayment(conn, loanId, { date, amount: payment, chosenPrincipal }, rates, { today });
     if (check.overpaid.length > 0) throw overpayError(check.overpaid);
+    if (check.misfits.length > 0) throw misfitError(check.misfits);
 
     const [ins] = await conn.query(
-      `INSERT INTO loan_payments (loan_id, date, amount, principal_paid, interest_paid, fines_paid, bill_no, wallet_id, payment_method, notes, in_opening)
-       VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?, 0)`,
-      [loanId, date, payment, billNo, wallet_id, payment_method || 'Cash', notes ? String(notes).slice(0, 255) : null]
+      `INSERT INTO loan_payments (loan_id, date, amount, principal_paid, interest_paid, fines_paid, bill_no, wallet_id, payment_method, notes, in_opening, chosen_principal)
+       VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?, 0, ?)`,
+      [loanId, date, payment, billNo, wallet_id, payment_method || 'Cash', notes ? String(notes).slice(0, 255) : null, chosenPrincipal]
     );
 
     // The full payment (principal included) lands in the wallet as cash
@@ -396,6 +430,10 @@ router.delete('/:id(\\d+)/payments/:paymentId(\\d+)', async (req, res, next) => 
     if (Number(pay.in_opening)) {
       throw fail(400, "This payment is part of the loan's starting figures and cannot be undone", 'IN_OPENING');
     }
+    // Undoing raises what was owed after it: a later split by hand must still fit
+    const rates = await getRates(conn);
+    const check = await previewPayment(conn, loanId, { without: paymentId }, rates);
+    if (check.misfits.length > 0) throw misfitError(check.misfits);
 
     await conn.query('UPDATE loan_payments SET income_ledger_id = NULL, fine_ledger_id = NULL WHERE id = ?', [paymentId]);
     const ledgerIds = [pay.income_ledger_id, pay.fine_ledger_id].filter(Boolean);
@@ -403,7 +441,7 @@ router.delete('/:id(\\d+)/payments/:paymentId(\\d+)', async (req, res, next) => 
     await conn.query('DELETE FROM loan_payments WHERE id = ?', [paymentId]);
     if (pay.wallet_id) await conn.query('UPDATE wallets SET balance = balance - ? WHERE id = ?', [Number(pay.amount), pay.wallet_id]);
 
-    const after = await syncLoan(conn, loanId, await getRates(conn));
+    const after = await syncLoan(conn, loanId, rates);
     await conn.commit();
     res.json({ success: true, status: after.status });
   } catch (err) { await conn.rollback(); next(err); } finally { conn.release(); }
@@ -453,6 +491,7 @@ router.post('/:id(\\d+)/adjustments', async (req, res, next) => {
     const changesFines = finesTo != null && finesTo !== before.fines;
     if (!changesInterest && !changesFines) throw fail(400, 'These are already the figures on that date', 'NO_CHANGE');
     if (check.overpaid.length > 0) throw correctionOverpayError(check.overpaid);
+    if (check.misfits.length > 0) throw misfitError(check.misfits);
 
     const [[who]] = await conn.query('SELECT COALESCE(full_name, username) AS name FROM users WHERE id = ?', [req.user?.id || 0]);
     const [ins] = await conn.query(
@@ -497,6 +536,7 @@ router.delete('/:id(\\d+)/adjustments/:adjustmentId(\\d+)', async (req, res, nex
     const rates = await getRates(conn);
     const check = await previewAdjustment(conn, loanId, { without: adjustmentId }, rates);
     if (check.overpaid.length > 0) throw correctionOverpayError(check.overpaid);
+    if (check.misfits.length > 0) throw misfitError(check.misfits);
 
     await conn.query('DELETE FROM loan_adjustments WHERE id = ?', [adjustmentId]);
     const after = await syncLoan(conn, loanId, rates);
@@ -569,6 +609,7 @@ router.get('/:id(\\d+)', async (req, res, next) => {
         ...p,
         amount: p.amount == null ? null : Number(p.amount),
         in_opening: Number(p.in_opening),
+        chosen_principal: num(p.chosen_principal),
         principal_paid: Number(p.principal_paid),
         interest_paid: Number(p.interest_paid),
         fines_paid: Number(p.fines_paid)
