@@ -30,7 +30,8 @@ const schema = z
     status: z.enum(['Auto', 'Defaulted']),
     guarantor1: z.number().nullable(),
     guarantor2: z.number().nullable(),
-    purpose: z.string().trim().max(255)
+    purpose: z.string().trim().max(255),
+    ledger_page: z.string().trim().max(50)
   })
   .superRefine((v, ctx) => {
     if (!v.member_id) ctx.addIssue({ code: 'custom', path: ['member_id'], message: 'lform.selectBorrower' })
@@ -53,7 +54,7 @@ export function MigrateLoanSheet({ open, onOpenChange, loans, headerSlot, onMigr
   const today = todayIso()
   const interestRate = Number(settings.data?.monthly_interest_rate) || 0
 
-  const defaults = (): Values => ({ member_id: null, original_principal: '', principal_owed: '', interest_owed: '', fines_owed: '', date_issued: '', as_of_date: today, status: 'Auto', guarantor1: null, guarantor2: null, purpose: '' })
+  const defaults = (): Values => ({ member_id: null, original_principal: '', principal_owed: '', interest_owed: '', fines_owed: '', date_issued: '', as_of_date: today, status: 'Auto', guarantor1: null, guarantor2: null, purpose: '', ledger_page: '' })
   const { control, register, handleSubmit, watch, reset, formState } = useForm<Values>({ resolver: zodResolver(schema) as Resolver<Values>, defaultValues: defaults() })
   const msg = (k?: string) => (k ? t(k as TranslationKey) : undefined)
   useEffect(() => {
@@ -80,7 +81,8 @@ export function MigrateLoanSheet({ open, onOpenChange, loans, headerSlot, onMigr
         as_of_date: v.as_of_date || null,
         ...(v.status === 'Defaulted' ? { status: 'Defaulted' as const } : {}),
         guarantor_ids: [v.guarantor1, v.guarantor2].filter((x): x is number => Boolean(x)),
-        purpose: v.purpose.trim() || null
+        purpose: v.purpose.trim() || null,
+        ledger_page: v.ledger_page.trim() || null
       })
       toast.success(t('lform.migrateSuccess'))
       onMigrated?.(r.id)
@@ -144,7 +146,8 @@ export function MigrateLoanSheet({ open, onOpenChange, loans, headerSlot, onMigr
               </NativeSelect>
             )}
           </Field>
-          <Field label={t('lform.notesLabel')}>{({ id }) => <Input id={id} placeholder={t('lform.migrateNotesPlaceholder')} {...register('purpose')} />}</Field>
+          <Field label={t('lform.notesLabel')}>{({ id }) => <Input id={id} {...register('purpose')} />}</Field>
+          <Field label={t('lpg.label')}>{({ id }) => <Input id={id} maxLength={50} placeholder={t('lpg.placeholder')} {...register('ledger_page')} />}</Field>
         </div>
       </div>
     </FormSheet>

@@ -75,7 +75,7 @@ export async function registerPushToken(): Promise<void> {
 // expo-notifications' response listener.
 export async function forgetPushForSignOut(): Promise<void> {}
 
-export type PushData = { type?: string; id?: number | string; report_id?: number | string; sam?: string }
+export type PushData = { type?: string; id?: number | string; report_id?: number | string; loan_id?: number | string; sam?: string }
 
 export function onPushOpen(_handler: (data: PushData) => void): () => void { // eslint-disable-line @typescript-eslint/no-unused-vars
   return () => {}

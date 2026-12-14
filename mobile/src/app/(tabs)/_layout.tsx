@@ -63,6 +63,18 @@ export default function TabsLayout(): React.ReactElement {
         } else go()
         return
       }
+      // "Your loan was increased": open that loan, in its own society
+      if (data.type === 'loan_topup') {
+        const loanId = Number(data.loan_id)
+        const go = (): void => {
+          if (Number.isFinite(loanId) && loanId > 0) router.push(`/loan/${loanId}`)
+          else router.push('/(tabs)/money')
+        }
+        if (data.sam && data.sam !== activeProfile?.slug && profiles.some((pr) => pr.slug === data.sam)) {
+          switchProfile(data.sam).then(go).catch(() => {})
+        } else go()
+        return
+      }
       if (data.type === 'announcement' && Number.isFinite(id) && id > 0) router.push(`/notice/${id}`)
       else router.push('/(tabs)/notices')
     }

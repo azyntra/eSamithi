@@ -52,6 +52,7 @@ export default function ReceiptScreen(): React.ReactElement {
     if (m === 'Cash') return t('mob.rcptPmCash')
     if (m === 'Bank Transfer') return t('mob.rcptPmBankTransfer')
     if (m === 'Cheque') return t('mob.rcptPmCheque')
+    if (m === 'Deducted from top-up') return t('mob.rcptFromTopup')
     return m
   }
 

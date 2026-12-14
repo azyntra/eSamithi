@@ -288,6 +288,14 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
                 <Field label={t('settings.maxLoanLimit')} description={t('settings.currently', { value: form.max_loan_limit ? formatCurrency(Number(form.max_loan_limit)) : '—' })}>
                   {({ id, describedBy }) => <RupeeInput id={id} aria-describedby={describedBy} value={maxLoanRupees} onChange={(v) => set('max_loan_limit', v === '' ? '' : String(rupeesToCents(v)))} />}
                 </Field>
+                <Field label={t('ltop.settingLabel')} description={t('ltop.settingHint')} className="sm:col-span-2">
+                  {({ id, describedBy }) => (
+                    <NativeSelect id={id} aria-describedby={describedBy} disabled={!isAdmin} value={form.second_loan_mode ?? 'topup'} onChange={(e) => set('second_loan_mode', e.target.value)}>
+                      <option value="topup">{t('ltop.settingTopup')}</option>
+                      <option value="topup_or_separate">{t('ltop.settingBoth')}</option>
+                    </NativeSelect>
+                  )}
+                </Field>
                 <div className="sm:col-span-2">
                   <Button type="submit" loading={update.isPending}>
                     <Save /> {t('settings.saveSettings')}

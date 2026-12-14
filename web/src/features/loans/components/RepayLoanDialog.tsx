@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { HandCoins } from 'lucide-react'
 import { toast } from 'sonner'
-import { RupeeInput, rupeesToCents } from '@/components/RupeeInput'
+import { RupeeInput, centsToRupees, rupeesToCents } from '@/components/RupeeInput'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -14,8 +14,9 @@ import { formatDate, todayIso } from '@/lib/format/dates'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
-import { useRepayLoan, useRepayPreview } from '../queries'
+import { useLoan, useRepayLoan, useRepayPreview } from '../queries'
 import { CorrectBalanceDialog, CorrectPencil, type CorrectField } from './CorrectBalanceDialog'
+import { LedgerPageButton, LedgerPageDialog } from './LedgerPageDialog'
 import { balanceOf, type Loan, type PaymentMethod, type RepayResult } from '../types'
 import { memberLabel } from '@/lib/members'
 
@@ -23,8 +24,9 @@ import { memberLabel } from '@/lib/members'
 // payment's own date. The server works that balance out (a paper bill entered
 // late is split as it would have been on the day) and the dialog shows it,
 // with the split, before the officer commits (FR-6.4). "Split by hand" lets the
-// officer choose the principal part instead: the fine is still paid first and
-// whatever is left after the principal pays interest.
+// officer type all three parts from the paper bill (fine, interest, principal);
+// the repayment amount is then their total. The server refuses a part that is
+// more than is owed for it on that date.
 export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan | null; onOpenChange: (o: boolean) => void; onRepaid?: (r: RepayResult) => void }) {
   const { t, lang } = useT()
   const wallets = useWallets()
@@ -37,10 +39,15 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
   const [billNo, setBillNo] = useState('')
   const [notes, setNotes] = useState('')
   const [byHand, setByHand] = useState(false)
+  const [finePart, setFinePart] = useState('')
+  const [interestPart, setInterestPart] = useState('')
   const [principalPart, setPrincipalPart] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [correcting, setCorrecting] = useState<CorrectField | null>(null)
+  const [paging, setPaging] = useState(false)
   const open = Boolean(loan)
+  const detail = useLoan(loan?.id ?? 0, open)
+  const ledgerPage = detail.data && detail.data.id === loan?.id ? detail.data.ledger_page : loan?.ledger_page
 
   useEffect(() => {
     if (open) {
@@ -51,30 +58,37 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
       setBillNo('')
       setNotes('')
       setByHand(false)
+      setFinePart('')
+      setInterestPart('')
       setPrincipalPart('')
       setError(null)
       setCorrecting(null)
+      setPaging(false)
     }
   }, [open])
 
-  const cents = Math.max(0, rupeesToCents(amount))
-  const chosen = byHand ? Math.max(0, rupeesToCents(principalPart)) : null
-  const debounced = useDebouncedValue(`${cents}|${chosen ?? ''}`, 250)
-  const settled = debounced === `${cents}|${chosen ?? ''}`
-  const [debouncedCents, debouncedChosen] = debounced.split('|').map((v) => (v === '' ? null : Number(v)))
-  const preview = useRepayPreview(loan?.id ?? 0, date, debouncedCents ?? 0, open, debouncedChosen)
+  // By hand, the three parts are typed and the amount is their total
+  const parts = { fines: Math.max(0, rupeesToCents(finePart)), interest: Math.max(0, rupeesToCents(interestPart)), principal: Math.max(0, rupeesToCents(principalPart)) }
+  const cents = byHand ? parts.fines + parts.interest + parts.principal : Math.max(0, rupeesToCents(amount))
+  const chosen = byHand ? parts.principal : null
+  const chosenFine = byHand ? parts.fines : null
+  const key = `${cents}|${chosen ?? ''}|${chosenFine ?? ''}`
+  const debounced = useDebouncedValue(key, 250)
+  const settled = debounced === key
+  const [debouncedCents, debouncedChosen, debouncedFine] = debounced.split('|').map((v) => (v === '' ? null : Number(v)))
+  const preview = useRepayPreview(loan?.id ?? 0, date, debouncedCents ?? 0, open, debouncedChosen, debouncedFine)
   const p = preview.data && preview.data.date === date ? preview.data : null
   const fresh = p && settled && Boolean(p.by_hand) === byHand ? p : null
   // Until the server answers, today's figures (the same thing when the date is today)
   const owed = p ? p.before : loan ? { fines_owed: loan.fines_owed, interest_owed: loan.interest_owed, principal_owed: loan.principal_owed } : { fines_owed: 0, interest_owed: 0, principal_owed: 0 }
   const totalOwed = balanceOf(owed)
-  const fines = fresh ? fresh.allocation.fines_paid : Math.min(cents, owed.fines_owed)
-  const interest = fresh ? fresh.allocation.interest_paid : chosen != null ? Math.max(0, cents - fines - chosen) : Math.min(cents - fines, owed.interest_owed)
-  const principal = fresh ? fresh.allocation.principal_paid : chosen != null ? chosen : Math.min(cents - fines - interest, owed.principal_owed)
+  // The automatic split (fine → interest → principal), or the parts typed by hand
+  const fines = byHand ? parts.fines : fresh ? fresh.allocation.fines_paid : Math.min(cents, owed.fines_owed)
+  const interest = byHand ? parts.interest : fresh ? fresh.allocation.interest_paid : Math.min(cents - fines, owed.interest_owed)
+  const principal = byHand ? parts.principal : fresh ? fresh.allocation.principal_paid : Math.min(cents - fines - interest, owed.principal_owed)
   const dateError = preview.isError ? errorMessage(preview.error) : null
   const serverError = fresh ? fresh.error : null
-  // "All to principal": everything after the fine, up to the principal owed
-  const allToPrincipal = Math.max(0, Math.min(cents - Math.min(cents, owed.fines_owed), owed.principal_owed))
+  const toRupees = (c: number) => (c > 0 ? centsToRupees(c) : '')
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -85,7 +99,7 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
     if (cents > totalOwed) return setError(t('lform.exceedsOutstanding', { total: formatCurrency(totalOwed) }))
     if (serverError) return setError(serverError)
     try {
-      const r = await repay.mutateAsync({ amount: cents, wallet_id: Number(walletId), payment_method: method, date, bill_no: billNo.trim() || null, notes: notes.trim() || null, ...(chosen != null ? { principal_part: chosen } : {}) })
+      const r = await repay.mutateAsync({ amount: cents, wallet_id: Number(walletId), payment_method: method, date, bill_no: billNo.trim() || null, notes: notes.trim() || null, ...(chosen != null ? { principal_part: chosen, fine_part: chosenFine } : {}) })
       toast.success(r.status === 'Paid' ? t('lform.fullySettled') : t('lform.repayRecorded'))
       onRepaid?.(r)
       onOpenChange(false)
@@ -108,6 +122,9 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
               </DialogTitle>
               <DialogDescription>{loan ? memberLabel({ full_name: loan.member_name }, t('members.unnamed')) : ''}</DialogDescription>
             </DialogHeader>
+            <div className="-mt-2">
+              <LedgerPageButton page={ledgerPage} onClick={() => setPaging(true)} />
+            </div>
 
             <div className="rounded-xl border border-border bg-muted/40 px-4 py-3" aria-busy={preview.isFetching || undefined} data-testid="repay-balance">
               <div className="mb-1 flex items-center justify-between text-xs font-semibold text-primary">
@@ -128,8 +145,18 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
                 <Label htmlFor="repay-amount">
                   {t('lform.repayAmount')} <span className="text-danger">*</span>
                 </Label>
-                <RupeeInput id="repay-amount" autoFocus tone="income" value={amount} onChange={(v) => { setAmount(v); setError(null) }} max={totalOwed / 100} aria-invalid={error ? true : undefined} />
-                <p className="text-xs text-subtle-foreground">{t('lform.maxAmountHint', { amount: formatCurrency(totalOwed) })}</p>
+                <RupeeInput
+                  id="repay-amount"
+                  autoFocus
+                  tone="income"
+                  value={byHand ? toRupees(cents) : amount}
+                  onChange={(v) => { setAmount(v); setError(null) }}
+                  readOnly={byHand}
+                  className={byHand ? 'bg-muted/50' : undefined}
+                  max={totalOwed / 100}
+                  aria-invalid={error ? true : undefined}
+                />
+                <p className="text-xs text-subtle-foreground">{byHand ? t('lpay.totalOfParts') : t('lform.maxAmountHint', { amount: formatCurrency(totalOwed) })}</p>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="repay-date">
@@ -161,7 +188,7 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
               </div>
             </div>
 
-            {cents > 0 && (
+            {(cents > 0 || byHand) && (
               <div className="rounded-xl border border-dashed border-border px-4 py-3" data-testid="repay-split">
                 <div className="mb-1 flex items-center justify-between gap-3">
                   <span className="text-xs font-semibold text-primary">{byHand ? t('lpay.handAllocation') : t('lform.autoAllocation')}</span>
@@ -171,34 +198,32 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
                       className="size-4 accent-primary"
                       checked={byHand}
                       onChange={(e) => {
+                        // Start from the automatic split, so nothing jumps; back
+                        // to automatic, the amount stays the total of the parts
+                        if (e.target.checked) {
+                          setFinePart(toRupees(fines))
+                          setInterestPart(toRupees(interest))
+                          setPrincipalPart(toRupees(principal))
+                        } else {
+                          setAmount(toRupees(cents))
+                        }
                         setByHand(e.target.checked)
-                        // Start from the automatic split, so nothing jumps
-                        if (e.target.checked) setPrincipalPart(principal > 0 ? (principal / 100).toFixed(2) : '')
                         setError(null)
                       }}
                     />
                     {t('lpay.splitByHand')}
                   </label>
                 </div>
-                <BalanceRow editLabel={editLabel} label={t('lform.appliedFine')} value={fines} />
                 {byHand ? (
                   <>
-                    <div className="flex items-center justify-between gap-3 py-1 text-sm">
-                      <Label htmlFor="repay-principal" className="font-normal text-muted-foreground">{t('lpay.principalPart')}</Label>
-                      <div className="flex items-center gap-2">
-                        <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => { setPrincipalPart((allToPrincipal / 100).toFixed(2)); setError(null) }}>
-                          {t('lpay.allToPrincipal')}
-                        </Button>
-                        <div className="w-40">
-                          <RupeeInput id="repay-principal" value={principalPart} onChange={(v) => { setPrincipalPart(v); setError(null) }} max={owed.principal_owed / 100} aria-invalid={serverError ? true : undefined} />
-                        </div>
-                      </div>
-                    </div>
-                    <BalanceRow editLabel={editLabel} label={t('lform.appliedInterest')} value={interest} />
+                    <PartRow id="repay-fine" label={t('lpay.finePart')} value={finePart} max={owed.fines_owed} onChange={(v) => { setFinePart(v); setError(null) }} />
+                    <PartRow id="repay-interest" label={t('lpay.interestPart')} value={interestPart} max={owed.interest_owed} onChange={(v) => { setInterestPart(v); setError(null) }} />
+                    <PartRow id="repay-principal" label={t('lpay.principalPart')} value={principalPart} max={owed.principal_owed} onChange={(v) => { setPrincipalPart(v); setError(null) }} />
                     <p className="mt-1 text-xs text-subtle-foreground">{t('lpay.splitByHandHint')}</p>
                   </>
                 ) : (
                   <>
+                    <BalanceRow editLabel={editLabel} label={t('lform.appliedFine')} value={fines} />
                     <BalanceRow editLabel={editLabel} label={t('lform.appliedInterest')} value={interest} />
                     <BalanceRow editLabel={editLabel} label={t('lform.appliedPrincipal')} value={principal} />
                   </>
@@ -237,8 +262,26 @@ export function RepayLoanDialog({ loan, onOpenChange, onRepaid }: { loan: Loan |
           </form>
         </DialogContent>
       </Dialog>
+      <LedgerPageDialog loan={paging ? loan : null} onOpenChange={setPaging} />
       <CorrectBalanceDialog loan={correcting ? loan : null} field={correcting} date={date} onOpenChange={(o) => !o && setCorrecting(null)} />
     </>
+  )
+}
+
+// One part of a split by hand: label, the amount owed for it, and its box
+type PartProps = { id: string; label: string; value: string; max: number; onChange: (v: string) => void }
+function PartRow({ id, label, value, max, onChange }: PartProps) {
+  const { t } = useT()
+  return (
+    <div className="flex items-center justify-between gap-3 py-1 text-sm">
+      <div className="grid">
+        <Label htmlFor={id} className="font-normal text-muted-foreground">{label}</Label>
+        <span className="text-[11px] text-subtle-foreground">{t('lform.maxAmountHint', { amount: formatCurrency(max) })}</span>
+      </div>
+      <div className="w-40">
+        <RupeeInput id={id} value={value} onChange={onChange} max={max / 100} />
+      </div>
+    </div>
   )
 }
 

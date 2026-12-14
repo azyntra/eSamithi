@@ -15,8 +15,9 @@ const { societyToday } = require('./attendance');
 //   - a payment pays fines, then interest, then principal, using the balance
 //     on the payment's own date. A payment dated on the charge day counts as
 //     on time: it is applied before that day's charge.
-//   - a payment *split by hand* (chosen_principal set) still pays the fine
-//     first; then the capital the officer chose, and the rest to interest.
+//   - a payment *split by hand* (chosen_principal set) pays the capital the
+//     officer chose and the rest to interest; the fine is paid first, unless
+//     the officer chose the fine part too (chosen_fines), as on the paper bill.
 //     That choice never moves: if a later change (an older bill entered, a
 //     correction, an undo) would leave it not fitting the balance on its date,
 //     it is listed in `misfits` and the routes refuse that change.
@@ -38,6 +39,13 @@ const { societyToday } = require('./attendance');
 // later, and before that day's charge (like a payment on the charge day). It
 // sets the figure (it does not add to it), so a bill entered afterwards with
 // an earlier date does not move what the book said on that day.
+//
+// A *top-up* (loan_topups, docs/LOAN-TOP-UP-REQUIREMENTS.md) lends more money
+// on the same loan: it adds to the principal on its date, after that day's
+// charge, so new money is never charged interest on the day it is lent. The
+// interest and fine owed at that moment are settled out of the top-up by an
+// ordinary payment entered just before it (settlement_payment_id), which also
+// comes after the day's charge.
 
 // ── Date helpers (pure calendar math on 'YYYY-MM-DD' strings) ────
 function daysInMonth(year, month) {
@@ -73,11 +81,14 @@ function loanStatus(principal, interest, fines) {
 // ── The pure calculation ─────────────────────────────────────────
 // opening:  { principal, interest, fines, chargeDate, anchorDay } in cents;
 //           chargeDate is the last charge already inside the figures.
-// payments: [{ id, date, amount, chosenPrincipal? }] — sorted by date, then
-//           entry order. chosenPrincipal (cents) marks a split by hand.
+// payments: [{ id, date, amount, chosenPrincipal?, chosenFines? }] — sorted by
+//           date, then entry order. chosenPrincipal (cents) marks a split by
+//           hand; chosenFines (cents, only with it) chooses the fine part too.
 // adjustments: [{ id, date, after, interest, fines }] — `after` is the last
 //           payment id entered before it was saved; interest/fines null means
 //           "leave as it is". Id 'new' (and after null) means "not saved yet".
+// topups:   [{ id, date, after, amount }] — `after` as for adjustments. A
+//           payment with afterCharge settles a top-up's arrears.
 // until:    charges falling on or before this date are applied.
 // Returns the balance, the last charge applied, and for every payment the
 // balance just before it and how it was split. A payment larger than what was
@@ -87,16 +98,17 @@ function loanStatus(principal, interest, fines) {
 // One timeline of payments and corrections. On the same date, a correction
 // comes after the payments entered before it was saved; a payment not saved
 // yet comes after everything already saved, and a correction not saved yet
-// after that.
-function orderEvents(payments, adjustments) {
+// after that. A top-up comes after the payments and corrections of its turn.
+function orderEvents(payments, adjustments, topups = []) {
   const INF = Number.POSITIVE_INFINITY;
   const key = (e) =>
     e.kind === 'payment'
       ? [e.date, e.id === 'new' ? INF : Number(e.id), 0, 0]
-      : [e.date, e.after == null || e.id === 'new' ? INF : Number(e.after), 1, e.id === 'new' ? INF : Number(e.id)];
+      : [e.date, e.after == null || e.id === 'new' ? INF : Number(e.after), e.kind === 'topup' ? 2 : 1, e.id === 'new' ? INF : Number(e.id)];
   const events = [
     ...payments.map((p) => ({ ...p, kind: 'payment' })),
-    ...adjustments.map((a) => ({ ...a, kind: 'adjustment' }))
+    ...adjustments.map((a) => ({ ...a, kind: 'adjustment' })),
+    ...topups.map((u) => ({ ...u, kind: 'topup' }))
   ];
   return events
     .map((e) => ({ e, k: key(e) }))
@@ -110,7 +122,7 @@ function orderEvents(payments, adjustments) {
     .map((x) => x.e);
 }
 
-function computeLoan({ opening, payments = [], adjustments = [], until, interestRate, fineRate }) {
+function computeLoan({ opening, payments = [], adjustments = [], topups = [], until, interestRate, fineRate }) {
   let principal = Number(opening.principal) || 0;
   let interest = Number(opening.interest) || 0;
   let fines = Number(opening.fines) || 0;
@@ -129,34 +141,50 @@ function computeLoan({ opening, payments = [], adjustments = [], until, interest
   const overpaid = [];
   const misfits = [];
   const corrections = [];
-  for (const p of orderEvents(payments, adjustments)) {
-    while (next < p.date && next <= until) charge();
+  const raised = [];
+  for (const p of orderEvents(payments, adjustments, topups)) {
+    const afterCharge = p.kind === 'topup' || Boolean(p.afterCharge);
+    while ((afterCharge ? next <= p.date : next < p.date) && next <= until) charge();
     const before = { principal, interest, fines };
+    if (p.kind === 'topup') {
+      principal += Math.round(Number(p.amount));
+      raised.push({ id: p.id, date: p.date, before, principal, nextCharge: next });
+      continue;
+    }
     if (p.kind === 'adjustment') {
       if (p.interest != null) interest = Math.max(0, Math.round(Number(p.interest)));
       if (p.fines != null) fines = Math.max(0, Math.round(Number(p.fines)));
       corrections.push({ id: p.id, date: p.date, before, after: { principal, interest, fines } });
       continue;
     }
-    let remaining = Math.round(Number(p.amount));
+    const amount = Math.round(Number(p.amount));
+    let remaining = amount;
     const owed = principal + interest + fines;
     if (remaining > owed) overpaid.push({ id: p.id, date: p.date, amount: remaining, owed });
-    const finesPaid = Math.min(remaining, fines);
-    remaining -= finesPaid;
+    const chosen = p.chosenPrincipal == null ? null : Math.round(Number(p.chosenPrincipal));
+    const chosenFines = chosen == null || p.chosenFines == null ? null : Math.round(Number(p.chosenFines));
+    // The fine part: the officer's choice, else the fine is paid first
+    let finesPaid = chosenFines != null && chosenFines <= fines && chosenFines <= remaining ? chosenFines : Math.min(remaining, fines);
     let interestPaid;
     let principalPaid;
-    const chosen = p.chosenPrincipal == null ? null : Math.round(Number(p.chosenPrincipal));
     if (chosen != null) {
-      // Fine first (above), then the chosen capital, then the rest to interest
+      // The chosen fine (or the whole fine), then the chosen capital, then the rest to interest
+      const left = remaining - (chosenFines != null ? chosenFines : finesPaid);
       const misfit =
-        chosen > remaining ? 'fine_first' : chosen > principal ? 'principal' : remaining - chosen > interest ? 'interest' : null;
+        chosenFines != null && chosenFines > fines ? 'fine'
+        : chosen > left ? (chosenFines != null ? 'parts' : 'fine_first')
+        : chosen > principal ? 'principal'
+        : left - chosen > interest ? 'interest'
+        : null;
       if (misfit) {
-        misfits.push({ id: p.id, date: p.date, reason: misfit, chosen, available: remaining, before });
+        misfits.push({ id: p.id, date: p.date, reason: misfit, chosen, chosenFines, available: left, before });
+        finesPaid = Math.min(remaining, fines);
       } else {
         principalPaid = chosen;
-        interestPaid = remaining - chosen;
+        interestPaid = left - chosen;
       }
     }
+    remaining -= finesPaid;
     if (principalPaid == null) {
       interestPaid = Math.min(remaining, interest);
       principalPaid = Math.min(remaining - interestPaid, principal);
@@ -164,11 +192,11 @@ function computeLoan({ opening, payments = [], adjustments = [], until, interest
     fines -= finesPaid;
     interest -= interestPaid;
     principal -= principalPaid;
-    splits.push({ id: p.id, date: p.date, before, fines: finesPaid, interest: interestPaid, principal: principalPaid, byHand: chosen != null });
+    splits.push({ id: p.id, date: p.date, before, fines: finesPaid, interest: interestPaid, principal: principalPaid, byHand: chosen != null, fineByHand: chosenFines != null });
   }
   while (next <= until) charge();
 
-  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, misfits, corrections };
+  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, misfits, corrections, topups: raised };
 }
 
 // Undo the monthly charges that fell after `cutoff` (exclusive), assuming no
@@ -234,12 +262,35 @@ async function loadLoan(conn, loanId, { lock = true } = {}) {
 async function loadReplayPayments(conn, loanId) {
   const [rows] = await conn.query(
     `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') AS date, amount, principal_paid, interest_paid, fines_paid,
-            income_ledger_id, fine_ledger_id, payment_method, wallet_id, notes, bill_no, chosen_principal
+            income_ledger_id, fine_ledger_id, payment_method, wallet_id, notes, bill_no, chosen_principal, chosen_fines,
+            (SELECT u.id FROM loan_topups u WHERE u.settlement_payment_id = loan_payments.id LIMIT 1) AS settles_topup_id
      FROM loan_payments WHERE loan_id = ? AND in_opening = 0
      ORDER BY date ASC, id ASC`,
     [loanId]
   );
-  return rows.map((r) => ({ ...r, amount: Number(r.amount), chosenPrincipal: r.chosen_principal == null ? null : Number(r.chosen_principal) }));
+  return rows.map((r) => ({
+    ...r,
+    amount: Number(r.amount),
+    chosenPrincipal: r.chosen_principal == null ? null : Number(r.chosen_principal),
+    chosenFines: r.chosen_fines == null ? null : Number(r.chosen_fines),
+    afterCharge: r.settles_topup_id != null
+  }));
+}
+
+// Top-ups, in the shape computeLoan takes
+async function loadTopups(conn, loanId) {
+  const [rows] = await conn.query(
+    `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') AS date, after_payment_id, amount, settlement_payment_id
+     FROM loan_topups WHERE loan_id = ? ORDER BY date ASC, id ASC`,
+    [loanId]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    date: r.date,
+    after: r.after_payment_id == null ? 0 : Number(r.after_payment_id),
+    amount: Number(r.amount),
+    settlement: r.settlement_payment_id == null ? null : Number(r.settlement_payment_id)
+  }));
 }
 
 // Balance corrections, in the shape computeLoan takes
@@ -305,7 +356,8 @@ async function syncLoan(conn, loanId, rates, { today = societyToday() } = {}) {
 
   const payments = await loadReplayPayments(conn, loanId);
   const adjustments = await loadAdjustments(conn, loanId);
-  const result = computeLoan({ opening: openingOf(loan), payments, adjustments, until: today, ...rates });
+  const topups = await loadTopups(conn, loanId);
+  const result = computeLoan({ opening: openingOf(loan), payments, adjustments, topups, until: today, ...rates });
 
   if (
     Number(loan.principal_owed) !== result.principal ||
@@ -340,16 +392,18 @@ async function syncLoan(conn, loanId, rates, { today = societyToday() } = {}) {
 // What a payment of `amount` on `date` would do, without writing anything:
 // the balance on that date, the split, and whether it (or a later payment it
 // pushes forward) would pay more than was owed or leave a split by hand not
-// fitting. `chosenPrincipal` splits it by hand. With `without` (a payment id)
+// fitting. `chosenPrincipal` splits it by hand (`chosenFines` too, for all
+// three parts). With `without` (a payment id)
 // and no date, it shows what undoing that payment would do instead.
-async function previewPayment(conn, loanId, { date, amount, chosenPrincipal = null, without = null }, rates, { today = societyToday() } = {}) {
+async function previewPayment(conn, loanId, { date, amount, chosenPrincipal = null, chosenFines = null, without = null }, rates, { today = societyToday() } = {}) {
   const loan = await loadLoan(conn, loanId, { lock: false });
   if (!loan) return null;
   let payments = await loadReplayPayments(conn, loanId);
   if (without != null) payments = payments.filter((p) => Number(p.id) !== Number(without));
   const adjustments = await loadAdjustments(conn, loanId);
-  const all = date ? [...payments, { id: 'new', date, amount, chosenPrincipal }] : payments;
-  const result = computeLoan({ opening: openingOf(loan), payments: all, adjustments, until: today, ...rates });
+  const topups = await loadTopups(conn, loanId);
+  const all = date ? [...payments, { id: 'new', date, amount, chosenPrincipal, chosenFines }] : payments;
+  const result = computeLoan({ opening: openingOf(loan), payments: all, adjustments, topups, until: today, ...rates });
   const split = result.splits.find((s) => s.id === 'new') || null;
   const later = date ? payments.filter((p) => p.date > date).length : 0;
   return { loan, split, result, later, overpaid: result.overpaid, misfits: result.misfits };
@@ -366,10 +420,51 @@ async function previewAdjustment(conn, loanId, change, rates, { today = societyT
   let adjustments = await loadAdjustments(conn, loanId);
   if (change.without != null) adjustments = adjustments.filter((a) => a.id !== Number(change.without));
   if (change.date) adjustments = [...adjustments, { id: 'new', date: change.date, after: null, interest: change.interest ?? null, fines: change.fines ?? null }];
-  const result = computeLoan({ opening: openingOf(loan), payments, adjustments, until: today, ...rates });
+  const topups = await loadTopups(conn, loanId);
+  const result = computeLoan({ opening: openingOf(loan), payments, adjustments, topups, until: today, ...rates });
   const correction = result.corrections.find((c) => c.id === 'new') || null;
   const lastPayment = payments.reduce((m, p) => Math.max(m, Number(p.id)), 0);
   return { loan, correction, result, overpaid: result.overpaid, misfits: result.misfits, lastPayment, later: payments.filter((p) => change.date && p.date > change.date).length };
+}
+
+// What a top-up of `amount` on `date` would do, without writing anything: the
+// balance on that date after that day's charge (`before`), the interest and
+// fine to settle from it, the new principal, the next charge, and any later
+// payment it would break. With `without` (a top-up id) and no date, it shows
+// what undoing that top-up and its settlement would do instead.
+async function previewTopup(conn, loanId, { date, amount = 0, without = null }, rates, { today = societyToday() } = {}) {
+  const loan = await loadLoan(conn, loanId, { lock: false });
+  if (!loan) return null;
+  let payments = await loadReplayPayments(conn, loanId);
+  let topups = await loadTopups(conn, loanId);
+  const adjustments = await loadAdjustments(conn, loanId);
+  const base = { opening: openingOf(loan), adjustments, until: today, ...rates };
+  if (without != null) {
+    const gone = topups.find((u) => u.id === Number(without));
+    topups = topups.filter((u) => u !== gone);
+    if (gone && gone.settlement) payments = payments.filter((p) => Number(p.id) !== gone.settlement);
+    const result = computeLoan({ ...base, payments, topups });
+    return { loan, result, overpaid: result.overpaid, misfits: result.misfits };
+  }
+  const withNew = [...topups, { id: 'new', date, after: null, amount }];
+  const first = computeLoan({ ...base, payments, topups: withNew });
+  const { before } = first.topups.find((u) => u.id === 'new');
+  const arrears = before.interest + before.fines;
+  const all = arrears > 0 ? [...payments, { id: 'new', date, amount: arrears, afterCharge: true }] : payments;
+  const result = arrears > 0 ? computeLoan({ ...base, payments: all, topups: withNew }) : first;
+  const done = result.topups.find((u) => u.id === 'new');
+  return {
+    loan,
+    before,
+    arrears,
+    principal: done.principal,
+    nextCharge: { date: done.nextCharge, amount: Math.round(done.principal * (rates.interestRate / 100)) },
+    result,
+    later: payments.filter((p) => p.date > date).length,
+    lastPayment: payments.reduce((m, p) => Math.max(m, Number(p.id)), 0),
+    overpaid: result.overpaid,
+    misfits: result.misfits
+  };
 }
 
 // Kept for the callers that only need "bring this loan up to date"
@@ -382,6 +477,7 @@ module.exports = {
   syncLoan,
   previewPayment,
   previewAdjustment,
+  previewTopup,
   getRates,
   loadLoan,
   openingOf,

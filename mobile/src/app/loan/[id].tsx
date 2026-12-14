@@ -8,8 +8,8 @@ import { interFamily, useType } from '../../typography'
 import { useLoan, useSocietyInfo } from '../../api/hooks'
 import { formatDate } from '../../lib/date'
 import { formatCurrency } from '../../lib/money'
-import { isOpenLoan, loanOwed, repaidFraction } from '../../lib/loans'
-import { Avatar, ErrorView, LoanRing, Screen, SectionTitle, SkeletonCards, StaleBanner, StatusPill, TimelineRow, useCardStyle } from '../../ui'
+import { isOpenLoan, loanHistory, loanOwed, repaidFraction } from '../../lib/loans'
+import { Avatar, Button, ErrorView, LoanRing, Screen, SectionTitle, SkeletonCards, StaleBanner, StatusPill, TimelineRow, useCardStyle } from '../../ui'
 
 // One loan (redesign §6.3.2): the ring and what is still to pay lead; each
 // repayment shows its split as a small table instead of a run-on line.
@@ -35,6 +35,8 @@ export default function LoanDetail(): React.ReactElement {
   const d = loan.data!
   const owed = loanOwed(d)
   const open = isOpenLoan(d)
+  const topups = d.topups ?? []
+  const history = loanHistory(d.payments, topups)
   const fraction = repaidFraction(d) ?? (open ? 0 : 1)
 
   const line = (icon: keyof typeof Ionicons.glyphMap, label: string, cents: number, first?: boolean, color?: string): React.ReactElement => (
@@ -67,7 +69,10 @@ export default function LoanDetail(): React.ReactElement {
           <View style={{ flex: 1 }}>
             <Text style={{ color: p.textMuted, fontSize: typeScale.caption, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.caption) }}>{t('mob.stillToPay')}</Text>
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ color: p.text, fontSize: typeScale.display, fontFamily: interFamily.extrabold, fontVariant: ['tabular-nums'] }}>{formatCurrency(owed)}</Text>
-            <Text style={{ color: p.textMuted, fontSize: typeScale.micro, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.micro) }}>{t('mob.originalLoan', { amount: formatCurrency(d.principal_amount) })}</Text>
+            <Text style={{ color: p.textMuted, fontSize: typeScale.micro, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.micro) }}>{topups.length > 0 ? t('mob.totalLent', { amount: formatCurrency(d.principal_amount) }) : t('mob.originalLoan', { amount: formatCurrency(d.principal_amount) })}</Text>
+            {topups.length > 0 ? (
+              <Text style={{ color: p.textMuted, fontSize: typeScale.micro, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.micro) }}>{t('mob.firstPlusTopups', { first: formatCurrency(d.first_amount ?? d.principal_amount), added: formatCurrency(topups.reduce((s, u) => s + u.amount, 0)) })}</Text>
+            ) : null}
           </View>
         </View>
         <View style={{ marginTop: spacing.lg }}>
@@ -97,28 +102,50 @@ export default function LoanDetail(): React.ReactElement {
         </>
       ) : null}
 
-      <SectionTitle title={t('mob.repayments')} />
+      {open ? (
+        <View style={{ marginTop: spacing.lg }}>
+          <Button label={t('mob.loanIncrease')} variant="secondary" icon="add-circle-outline" onPress={() => router.push({ pathname: '/new-request', params: { loan: String(d.id) } })} />
+        </View>
+      ) : null}
+
+      <SectionTitle title={topups.length > 0 ? t('mob.loanHistory') : t('mob.repayments')} />
       <View style={[card, { paddingHorizontal: spacing.md + 2 }]}>
-        {d.payments.length === 0 ? (
+        {history.length === 0 ? (
           <Text style={{ color: p.textMuted, fontSize: typeScale.body, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.body), textAlign: 'center', paddingVertical: spacing.xl }}>{t('mob.noRepayments')}</Text>
         ) : null}
-        {d.payments.map((pay, i) => (
-          <View key={pay.id} style={{ borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.border, paddingBottom: spacing.md }}>
-            <TimelineRow
-              first
-              date={pay.date}
-              title={t('mob.repayment')}
-              cents={pay.principal_paid + pay.interest_paid + pay.fines_paid}
-              direction="in"
-              onPress={() => router.push({ pathname: '/receipt/[kind]/[id]', params: { kind: 'loan-payment', id: String(pay.id) } })}
-            />
-            <View style={{ flexDirection: 'row', gap: spacing.sm, marginLeft: 56, backgroundColor: p.surfaceAlt, borderRadius: radius.sm, padding: spacing.sm + 2 }}>
-              {split(t('mob.principal'), pay.principal_paid)}
-              {split(t('mob.interest'), pay.interest_paid)}
-              {split(t('mob.fines'), pay.fines_paid)}
+        {history.map((row, i) => {
+          const divider = { borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.border, paddingBottom: spacing.md }
+          if (row.kind === 'topup') {
+            const u = row.topup
+            return (
+              <View key={`t${u.id}`} style={divider}>
+                <TimelineRow first date={u.date} title={t('mob.loanIncreased')} cents={u.amount} />
+                <View style={{ flexDirection: 'row', gap: spacing.sm, marginLeft: 56, backgroundColor: p.primarySoft, borderRadius: radius.sm, padding: spacing.sm + 2 }}>
+                  {split(t('mob.topupSettled'), u.arrears_interest + u.arrears_fines)}
+                  {split(t('mob.topupCash'), u.cash_paid)}
+                </View>
+              </View>
+            )
+          }
+          const pay = row.payment
+          return (
+            <View key={pay.id} style={divider}>
+              <TimelineRow
+                first
+                date={pay.date}
+                title={pay.settles_topup_id ? t('mob.settledFromTopup') : t('mob.repayment')}
+                cents={pay.principal_paid + pay.interest_paid + pay.fines_paid}
+                direction={pay.settles_topup_id ? undefined : 'in'}
+                onPress={() => router.push({ pathname: '/receipt/[kind]/[id]', params: { kind: 'loan-payment', id: String(pay.id) } })}
+              />
+              <View style={{ flexDirection: 'row', gap: spacing.sm, marginLeft: 56, backgroundColor: p.surfaceAlt, borderRadius: radius.sm, padding: spacing.sm + 2 }}>
+                {split(t('mob.principal'), pay.principal_paid)}
+                {split(t('mob.interest'), pay.interest_paid)}
+                {split(t('mob.fines'), pay.fines_paid)}
+              </View>
             </View>
-          </View>
-        ))}
+          )
+        })}
       </View>
 
       {society.isSuccess ? (

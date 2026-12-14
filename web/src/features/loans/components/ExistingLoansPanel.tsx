@@ -1,4 +1,6 @@
+import { CirclePlus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { formatCurrency, formatRupees } from '@/lib/format/currency'
 import { formatDate } from '@/lib/format/dates'
 import { useT } from '@/lib/i18n'
@@ -7,7 +9,7 @@ import { balanceOf, headroomOf, isOpen, type Loan } from '../types'
 
 // The borrower's running loans, shown inside the entry forms so the officer
 // sees existing exposure before granting more (partial borrowing, FR-6.2).
-export function ExistingLoansPanel({ loans, memberId, maxLoanLimit, showHeadroom = false }: { loans: Loan[]; memberId: number | null; maxLoanLimit: number; showHeadroom?: boolean }) {
+export function ExistingLoansPanel({ loans, memberId, maxLoanLimit, showHeadroom = false, onTopUp, topUpOnly = false, isAdmin = false }: { loans: Loan[]; memberId: number | null; maxLoanLimit: number; showHeadroom?: boolean; onTopUp?: (loan: Loan) => void; topUpOnly?: boolean; isAdmin?: boolean }) {
   const { t, lang } = useT()
   if (!memberId) return null
   const active = loans.filter((l) => l.member_id === memberId && isOpen(l))
@@ -32,7 +34,14 @@ export function ExistingLoansPanel({ loans, memberId, maxLoanLimit, showHeadroom
                 </Badge>
               )}
             </span>
-            <span className="tnum font-medium">{formatCurrency(balanceOf(l))}</span>
+            <span className="flex items-center gap-3">
+              <span className="tnum font-medium">{formatCurrency(balanceOf(l))}</span>
+              {onTopUp && (
+                <Button type="button" size="sm" onClick={() => onTopUp(l)}>
+                  <CirclePlus /> {t('ltop.topUpThis')}
+                </Button>
+              )}
+            </span>
           </li>
         ))}
       </ul>
@@ -40,6 +49,11 @@ export function ExistingLoansPanel({ loans, memberId, maxLoanLimit, showHeadroom
         <span>{t('lform.totalOutstandingShort')}</span>
         <span className="tnum text-danger">{formatCurrency(totalOutstanding)}</span>
       </div>
+      {onTopUp && topUpOnly && (
+        <p className="mt-2 text-muted-foreground">
+          {t('ltop.askInstead')} {isAdmin ? t('ltop.askAdmin') : ''}
+        </p>
+      )}
       {showHeadroom && headroom !== null && (
         <div className={cn('mt-1.5 font-semibold', headroom > 0 ? 'text-success' : 'text-danger')}>
           {headroom > 0 ? t('lform.headroomRemaining', { amount: formatCurrency(headroom) }) : t('lform.noHeadroom', { max: formatRupees(maxLoanLimit) })}

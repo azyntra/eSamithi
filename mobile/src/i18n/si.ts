@@ -1530,5 +1530,17 @@ export const si: Partial<Record<TranslationKey, string>> = {
   'mob.hubDraftsGroup': 'කෙටුම්පත් — තවම ප්‍රකාශ කර නැත',
   'mob.hubNoPagesYet': 'තවම පිටු නැත',
   'mob.hubOpenN': 'පිළිතුරු දිය යුතු {n}',
-  'mob.hubOpening': 'විවෘත වෙමින්…'
+  'mob.hubOpening': 'විවෘත වෙමින්…',
+  'mob.loanIncrease': 'මගේ ණය වැඩි කරන්න',
+  'mob.loanIncreaseHint': 'ඔබේ ණයට තව මුදල් එකතු කරන ලෙස කාර්යාලයෙන් ඉල්ලන්න. ඔවුන් තීරණය කර මෙහි පිළිතුරු දෙනු ඇත.',
+  'mob.loanIncreaseInfo': 'මෙය {date} දින ගත් ඔබේ ණයට එකතු වේ. දැනට ගෙවීමට ඇත්තේ {owed}. එදිනට හිඟ පොලිය සහ දඩ අලුත් මුදලින් අඩු කෙරේ.',
+  'mob.loanIncreaseAmount': 'තව කොපමණ අවශ්‍යද? (රු.)',
+  'mob.loanIncreased': 'ණය වැඩි කළා',
+  'mob.loanHistory': 'ණය ඉතිහාසය',
+  'mob.topupSettled': 'එයින් පියවූ පොලිය සහ දඩ',
+  'mob.topupCash': 'ඔබට දුන් මුදල',
+  'mob.settledFromTopup': 'වැඩි කළ ණයෙන් පියවීම',
+  'mob.totalLent': 'මුළු ණය මුදල {amount}',
+  'mob.firstPlusTopups': 'පළමු ණය {first} + එකතු කළ {added}',
+  'mob.rcptFromTopup': 'වැඩි කළ ණයෙන් අඩු කිරීම'
 }

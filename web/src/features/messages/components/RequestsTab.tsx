@@ -26,7 +26,7 @@ import { memberLabel } from '@/lib/members'
 // What a request is, in the office's words. Concerns carry their category in
 // `purpose`; child-safety reports are flagged so they are never missed.
 function requestLabel(r: MemberRequest, t: ReturnType<typeof useT>['t']): string {
-  if (r.type === 'loan') return t('msg.reqLoan')
+  if (r.type === 'loan') return r.mode === 'topup' ? t('ltop.reqIncrease') : t('msg.reqLoan')
   if (r.type === 'correction') return t('msg.reqCorrection')
   const cat = r.purpose === 'child_safety' ? t('msg.concernChildSafety') : r.purpose === 'content' ? t('msg.concernContent') : t('msg.concernOther')
   return `${t('msg.reqConcern')} · ${cat}`
@@ -107,6 +107,14 @@ export function RequestsTab({ pendingOnly, onFilterChange }: { pendingOnly: bool
                     <p className="text-sm text-muted-foreground">
                       {t('common.amount')}: <strong className="tnum text-foreground">{r.amount != null ? formatCurrency(r.amount) : '—'}</strong>
                       {r.purpose ? ` · ${t('msg.purpose')}: ${r.purpose}` : ''}
+                      {r.mode === 'topup' && r.loan_id && r.status !== 'Rejected' && (
+                        <>
+                          {' · '}
+                          <Link to="/loans/$loanId" params={{ loanId: r.loan_id }} search={{ topup: r.amount ?? 0 }} className="font-medium text-primary hover:underline">
+                            {t('ltop.button')} →
+                          </Link>
+                        </>
+                      )}
                     </p>
                   )}
                   {r.message && <p className="text-sm whitespace-pre-line">{r.message}</p>}

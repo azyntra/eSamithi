@@ -45,7 +45,7 @@ export function expenseVoucherHtml(tx: ExpenseTransaction, societyName: string):
   })
 }
 
-export const PAYMENT_METHOD_KEY: Record<string, TranslationKey> = { Cash: 'lform.pmCash', 'Bank Transfer': 'lform.pmBankTransfer', Cheque: 'lform.pmCheque' }
+export const PAYMENT_METHOD_KEY: Record<string, TranslationKey> = { Cash: 'lform.pmCash', 'Bank Transfer': 'lform.pmBankTransfer', Cheque: 'lform.pmCheque', 'Deducted from top-up': 'ltop.methodSettled' }
 export const SOURCE_KEY: Record<string, TranslationKey> = {
   'Building Rental': 'src.buildingRental',
   'Electricity Bill Reimbursement': 'src.electricityReimbursement',

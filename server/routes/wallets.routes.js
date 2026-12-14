@@ -116,7 +116,11 @@ router.delete('/:id', async (req, res, next) => {
     // this. Withdrawn FDs, settled loans and voided ledger rows are historical.
     const [incomeRef] = await conn.query("SELECT COUNT(*) as count FROM income_ledger WHERE wallet_id = ? AND status = 'Active'", [id]);
     const [expenseRef] = await conn.query("SELECT COUNT(*) as count FROM expense_ledger WHERE wallet_id = ? AND status = 'Active'", [id]);
-    const [loanRef] = await conn.query("SELECT COUNT(*) as count FROM loans WHERE disbursement_wallet_id = ? AND status IN ('Active', 'Overdue')", [id]);
+    const [loanRef] = await conn.query(
+      `SELECT COUNT(*) as count FROM loans WHERE status IN ('Active', 'Overdue')
+         AND (disbursement_wallet_id = ? OR id IN (SELECT loan_id FROM loan_topups WHERE wallet_id = ?))`,
+      [id, id]
+    );
     const [fdRef] = await conn.query("SELECT COUNT(*) as count FROM fixed_deposits WHERE linked_wallet_id = ? AND status = 'Active'", [id]);
 
     if (Number(incomeRef[0].count) > 0 || Number(expenseRef[0].count) > 0 || Number(loanRef[0].count) > 0 || Number(fdRef[0].count) > 0) {

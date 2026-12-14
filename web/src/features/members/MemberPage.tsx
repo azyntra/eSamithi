@@ -301,6 +301,11 @@ function StatementTab({ loading, error, data, onRetry }: { memberId: number; loa
                     <div className="tnum text-sm font-semibold">
                       {formatCurrency(l.principal_amount)} {t('vmember.loanSuffix')}
                       <span className="ml-2 font-normal text-muted-foreground">· {formatDate(l.date_issued, lang)}</span>
+                      {(l.topup_count ?? 0) > 0 && (
+                        <Badge variant="info" className="ml-2">
+                          {t('ltop.badge')}
+                        </Badge>
+                      )}
                     </div>
                     {open && (
                       <div className="tnum text-xs font-medium text-danger">

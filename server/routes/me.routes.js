@@ -279,9 +279,27 @@ router.get('/loans/:id(\\d+)', async (req, res, next) => {
       [id]
     );
 
+    // Top-ups: the member's own figures, never the office's notes, reference,
+    // wallet or who entered it
+    const [topups] = await conn.query(
+      `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') as date, amount, arrears_interest, arrears_fines, cash_paid, settlement_payment_id
+       FROM loan_topups WHERE loan_id = ? ORDER BY date DESC, id DESC`,
+      [id]
+    );
+    const settles = new Map(topups.filter(u => u.settlement_payment_id).map(u => [Number(u.settlement_payment_id), u.id]));
+
     const l = loanRows[0];
     res.json({
       ...l,
+      first_amount: Number(l.principal_amount) - topups.reduce((s, u) => s + Number(u.amount), 0),
+      topups: topups.map(u => ({
+        id: u.id,
+        date: u.date,
+        amount: Number(u.amount),
+        arrears_interest: Number(u.arrears_interest),
+        arrears_fines: Number(u.arrears_fines),
+        cash_paid: Number(u.cash_paid)
+      })),
       principal_amount: Number(l.principal_amount),
       principal_owed: Number(l.principal_owed),
       interest_owed: Number(l.interest_owed),
@@ -290,6 +308,7 @@ router.get('/loans/:id(\\d+)', async (req, res, next) => {
       guarantors: guarantors.map(g => g.full_name),
       payments: payments.map(p => ({
         ...p,
+        settles_topup_id: settles.get(Number(p.id)) ?? null,
         principal_paid: Number(p.principal_paid),
         interest_paid: Number(p.interest_paid),
         fines_paid: Number(p.fines_paid)
@@ -383,7 +402,7 @@ router.delete('/web-push', async (req, res, next) => {
 router.get('/requests', async (req, res, next) => {
   try {
     const [rows] = await getPool().query(
-      `SELECT id, type, amount, purpose, message, status, staff_note,
+      `SELECT id, type, amount, purpose, message, mode, loan_id, status, staff_note,
               DATE_FORMAT(created_at, '%Y-%m-%d') as created_at
        FROM member_requests WHERE member_id = ? ORDER BY created_at DESC, id DESC`,
       [req.member.id]
@@ -402,6 +421,11 @@ router.post('/requests', async (req, res, next) => {
   try {
     const { type, amount, purpose, message } = req.body;
     const pool = getPool();
+    // A loan request from someone with an open loan asks for more on that
+    // loan ("Increase my loan"). Older app builds don't say so: when the
+    // society gives one loan per member, the server knows it anyway.
+    let mode = null;
+    let loanId = null;
 
     if (!['loan', 'correction', 'concern'].includes(type)) {
       return res.status(400).json({ error: 'Invalid request type' });
@@ -429,6 +453,16 @@ router.post('/requests', async (req, res, next) => {
         }
       }
     }
+    if (type === 'loan') {
+      const [open] = await pool.query("SELECT id FROM loans WHERE member_id = ? AND status IN ('Active', 'Overdue') ORDER BY id DESC", [req.member.id]);
+      const asked = open.find(l => Number(l.id) === Number(req.body.loan_id));
+      const topupOnly = (await getSetting('second_loan_mode')) !== 'topup_or_separate';
+      if (req.body.mode === 'topup' && req.body.loan_id && !asked) return res.status(400).json({ error: 'That loan is already closed. Please refresh and try again.' });
+      if (open.length > 0 && (req.body.mode === 'topup' || topupOnly)) {
+        mode = 'topup';
+        loanId = asked ? asked.id : open[0].id;
+      } else mode = 'new';
+    }
     if (type === 'correction' && (!message || !String(message).trim())) {
       return res.status(400).json({ error: 'Please describe what needs to be corrected' });
     }
@@ -448,12 +482,13 @@ router.post('/requests', async (req, res, next) => {
     }
 
     const [result] = await pool.query(
-      `INSERT INTO member_requests (member_id, type, amount, purpose, message) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO member_requests (member_id, type, amount, purpose, message, mode, loan_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         req.member.id, type,
         type === 'loan' ? Math.round(Number(amount)) : null,
         type === 'loan' ? String(purpose).trim() : type === 'concern' ? purpose : null,
-        message ? String(message).trim() : null
+        message ? String(message).trim() : null,
+        mode, loanId
       ]
     );
     res.json({ success: true, id: result.insertId });
@@ -464,7 +499,7 @@ router.post('/requests', async (req, res, next) => {
 router.get('/society-info', async (_req, res, next) => {
   try {
     const pool = getPool();
-    const keys = ['society_name', 'monthly_interest_rate', 'late_fine_rate', 'required_guarantors', 'max_loan_limit', 'society_phone', 'society_address'];
+    const keys = ['society_name', 'monthly_interest_rate', 'late_fine_rate', 'required_guarantors', 'max_loan_limit', 'second_loan_mode', 'society_phone', 'society_address'];
     const info = {};
     for (const key of keys) {
       info[key] = await getSetting(key, pool);

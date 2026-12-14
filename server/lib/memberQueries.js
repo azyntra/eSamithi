@@ -17,7 +17,9 @@ async function getMemberStatement(runner, memberId) {
   `, [memberId]);
 
   const [loans] = await runner.query(`
-    SELECT id, principal_amount, principal_owed, interest_owed, fines_owed, date_issued, status, is_migrated
+    SELECT id, principal_amount, principal_owed, interest_owed, fines_owed, date_issued, status, is_migrated,
+           (SELECT COUNT(*) FROM loan_topups WHERE loan_id = loans.id) AS topup_count,
+           (SELECT DATE_FORMAT(MAX(date), '%Y-%m-%d') FROM loan_topups WHERE loan_id = loans.id) AS last_topup_date
     FROM loans WHERE member_id = ? ORDER BY date_issued DESC
   `, [memberId]);
 
@@ -38,7 +40,8 @@ async function getMemberStatement(runner, memberId) {
       principal_owed: Number(r.principal_owed),
       interest_owed: Number(r.interest_owed),
       fines_owed: Number(r.fines_owed),
-      is_migrated: Number(r.is_migrated)
+      is_migrated: Number(r.is_migrated),
+      topup_count: Number(r.topup_count)
     })),
     guarantees
   };

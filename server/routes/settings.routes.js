@@ -23,6 +23,12 @@ router.put('/', async (req, res, next) => {
       // migration_completed is managed only by the system developer/administrator
       // (directly in the database) — never through the application.
       if (key === 'migration_completed') continue;
+      // Whether a member may have two loans is the administrator's decision
+      if (key === 'second_loan_mode' && (req.user.role !== 'admin' || !['topup', 'topup_or_separate'].includes(value))) {
+        const [[cur]] = await conn.query("SELECT value FROM settings WHERE `key` = 'second_loan_mode'");
+        if (cur && cur.value === value) continue;
+        throw Object.assign(new Error('Only an administrator can change the second loans setting'), { statusCode: 403 });
+      }
       if (typeof value === 'string') {
         await conn.query('UPDATE settings SET value = ? WHERE `key` = ?', [value, key]);
       }

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { AlertTriangle, Archive, ArrowLeft, HandCoins, PencilLine, Printer, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowLeft, CirclePlus, HandCoins, PencilLine, Printer, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
@@ -19,13 +19,17 @@ import { formatCurrency } from '@/lib/format/currency'
 import { formatDate } from '@/lib/format/dates'
 import { useT } from '@/lib/i18n'
 import { CorrectBalanceDialog, CorrectPencil, type CorrectField } from './components/CorrectBalanceDialog'
+import { LedgerPageButton, LedgerPageDialog } from './components/LedgerPageDialog'
 import { RepayLoanDialog } from './components/RepayLoanDialog'
-import { useDeleteLoan, useLoan, useUndoAdjustment, useUndoPayment } from './queries'
-import { loanPaymentReceiptHtml, loanStatementHtml } from './receipts'
-import { balanceOf, isOpen, type LoanAdjustment, type LoanPayment } from './types'
+import { TopUpLoanDialog } from './components/TopUpLoanDialog'
+import { useDeleteLoan, useLoan, useUndoAdjustment, useUndoPayment, useUndoTopup } from './queries'
+import { loanPaymentReceiptHtml, loanStatementHtml, loanTopupVoucherHtml } from './receipts'
+import { balanceOf, isOpen, loanHistory, type LoanAdjustment, type LoanPayment, type LoanTopup } from './types'
 import { memberLabel } from '@/lib/members'
 
-export function LoanPage({ loanId }: { loanId: number }) {
+// `topup` (cents) opens the top-up window with that amount: a member's request
+// to increase the loan, or a second loan turned into a top-up.
+export function LoanPage({ loanId, topup }: { loanId: number; topup?: number }) {
   const { t, lang } = useT()
   const navigate = useNavigate()
   const settings = useSettings()
@@ -37,9 +41,20 @@ export function LoanPage({ loanId }: { loanId: number }) {
   const [correcting, setCorrecting] = useState<CorrectField | null>(null)
   const [uncorrecting, setUncorrecting] = useState<LoanAdjustment | null>(null)
   const [repaying, setRepaying] = useState(false)
+  const [toppingUp, setToppingUp] = useState<number | null>(null)
+  const [untopping, setUntopping] = useState<LoanTopup | null>(null)
+  const [voucherId, setVoucherId] = useState<number | null>(null)
+  const undoTopup = useUndoTopup(loanId)
+  const [paging, setPaging] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [preview, setPreview] = useState<{ title: string; html: string } | null>(null)
   const societyName = settings.data?.society_name || 'eSamithi'
+
+  useEffect(() => {
+    if (topup === undefined) return
+    setToppingUp(topup)
+    void navigate({ to: '/loans/$loanId', params: { loanId }, search: {}, replace: true })
+  }, [topup]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const backLink = (
     <Button asChild variant="link" size="sm" className="mb-3 h-auto px-0 text-muted-foreground">
@@ -79,6 +94,8 @@ export function LoanPage({ loanId }: { loanId: number }) {
   const totalOwed = balanceOf(l)
   const canCorrect = l.status !== 'Defaulted'
   const corrections = l.adjustments ?? []
+  const topups = l.topups ?? []
+  const voucher = topups.find((u) => u.id === voucherId)
   // "Rs. 4,000.00 → Rs. 2,000.00", or a dash when that figure was left alone
   const change = (from: number | null, to: number | null) =>
     to == null ? <span className="text-muted-foreground">—</span> : (
@@ -111,11 +128,19 @@ export function LoanPage({ loanId }: { loanId: number }) {
             {l.purpose ? ` · ${l.purpose}` : ''}
             {l.notes ? ` · ${t('lform.notesLabel')}: ${l.notes}` : ''}
           </p>
+          <div className="mt-2">
+            <LedgerPageButton page={l.ledger_page} onClick={() => setPaging(true)} />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={printStatement}>
             <Printer /> {t('lform.printStatement')}
           </Button>
+          {isOpen(l) && (
+            <Button variant="secondary" onClick={() => setToppingUp(0)}>
+              <CirclePlus /> {t('ltop.button')}
+            </Button>
+          )}
           {isOpen(l) && (
             <Button onClick={() => setRepaying(true)}>
               <HandCoins /> {t('loans.recordRepayment')}
@@ -128,7 +153,7 @@ export function LoanPage({ loanId }: { loanId: number }) {
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard index={0} label={t('lform.originalPrincipalShort')} value={formatCurrency(l.principal_amount)} tone="neutral" />
+        <StatCard index={0} label={topups.length ? t('ltop.totalLent') : t('lform.originalPrincipalShort')} value={formatCurrency(l.principal_amount)} tone="neutral" hint={topups.length ? t('ltop.firstPlus', { first: formatCurrency(l.first_amount ?? l.principal_amount), count: topups.length }) : undefined} />
         <StatCard index={1} label={t('lform.remainingPrincipal')} value={formatCurrency(l.principal_owed)} tone="brand" />
         <StatCard
           index={2}
@@ -146,7 +171,7 @@ export function LoanPage({ loanId }: { loanId: number }) {
         />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1.6fr]">
+      <div className="mt-4 grid grid-cols-1 gap-4 *:min-w-0 lg:grid-cols-[1fr_2.3fr]">
         <Card className="gap-3">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
@@ -179,10 +204,10 @@ export function LoanPage({ loanId }: { loanId: number }) {
 
         <Card className="gap-3">
           <CardHeader>
-            <CardTitle className="text-sm">{t('lform.repaymentHistory', { count: l.payments.length })}</CardTitle>
+            <CardTitle className="text-sm">{topups.length ? t('ltop.history', { count: l.payments.length + topups.length }) : t('lform.repaymentHistory', { count: l.payments.length })}</CardTitle>
           </CardHeader>
           <CardContent className="px-0">
-            {l.payments.length === 0 ? (
+            {l.payments.length === 0 && topups.length === 0 ? (
               <p className="px-5 text-sm text-muted-foreground italic">{t('lform.noRepayments')}</p>
             ) : (
               <div className="max-h-96 overflow-y-auto">
@@ -200,43 +225,86 @@ export function LoanPage({ loanId }: { loanId: number }) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {l.payments.map((p) => (
-                      <TableRow key={p.id}>
-                        <TableCell className="tnum whitespace-nowrap">
-                          {formatDate(p.date, lang)}
-                          {p.chosen_principal != null && <div className="text-[11px] font-medium text-muted-foreground">{t('lpay.byHandMark')}</div>}
-                        </TableCell>
-                        <TableCell className="font-mono text-[13px]">{p.bill_no || <span className="text-muted-foreground">—</span>}</TableCell>
-                        <TableCell className="tnum text-right">{formatCurrency(p.fines_paid)}</TableCell>
-                        <TableCell className="tnum text-right">{formatCurrency(p.interest_paid)}</TableCell>
-                        <TableCell className="tnum text-right">{formatCurrency(p.principal_paid)}</TableCell>
-                        <TableCell className="tnum text-right font-semibold">{formatCurrency(p.fines_paid + p.interest_paid + p.principal_paid)}</TableCell>
-                        <TableCell className="text-center">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button variant="ghost" size="icon-sm" aria-label={t('ledger.printReceipt')} onClick={() => printPayment(p)}>
-                                <Printer />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>{t('ledger.printReceipt')}</TooltipContent>
-                          </Tooltip>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          {Number(p.in_opening) === 1 ? (
-                            <span className="sr-only">{t('lpay.inStartingFigures')}</span>
-                          ) : (
+                    {loanHistory(l.payments, topups).map((row) => {
+                      if (row.kind === 'topup') {
+                        const u = row.topup
+                        return (
+                          <TableRow key={`t${u.id}`} className="bg-accent/50" data-testid="topup-row">
+                            <TableCell className="tnum whitespace-nowrap">{formatDate(u.date, lang)}</TableCell>
+                            <TableCell className="font-mono text-[13px]">{u.reference || <span className="text-muted-foreground">—</span>}</TableCell>
+                            <TableCell colSpan={3} className="whitespace-normal">
+                              <Badge variant="info">{t('ltop.topup')}</Badge>
+                              <div className="mt-1 text-xs text-muted-foreground" title={u.created_by_name ?? undefined}>
+                                {t('ltop.rowDetail', { settled: formatCurrency(u.arrears_interest + u.arrears_fines), cash: formatCurrency(u.cash_paid) })}
+                              </div>
+                              {u.notes && <div className="text-xs text-muted-foreground">{u.notes}</div>}
+                            </TableCell>
+                            <TableCell className="tnum text-right font-semibold whitespace-nowrap">+ {formatCurrency(u.amount)}</TableCell>
+                            <TableCell className="text-center">
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button variant="ghost" size="icon-sm" aria-label={`${t('ltop.printVoucher')}: ${formatDate(u.date, lang)}`} onClick={() => setVoucherId(u.id)}>
+                                    <Printer />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{t('ltop.printVoucher')}</TooltipContent>
+                              </Tooltip>
+                            </TableCell>
+                            <TableCell className="text-center">
+                              {canCorrect && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft hover:text-danger" aria-label={`${t('ltop.undo')}: ${formatDate(u.date, lang)}`} onClick={() => setUntopping(u)}>
+                                      <Undo2 />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>{t('ltop.undo')}</TooltipContent>
+                                </Tooltip>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        )
+                      }
+                      const p = row.payment
+                      return (
+                        <TableRow key={p.id}>
+                          <TableCell className="tnum whitespace-nowrap">
+                            {formatDate(p.date, lang)}
+                            {p.chosen_principal != null && <div className="text-[11px] font-medium text-muted-foreground">{t('lpay.byHandMark')}</div>}
+                            {p.settles_topup_id != null && <div className="text-[11px] font-medium text-muted-foreground">{t('ltop.settledMark')}</div>}
+                          </TableCell>
+                          <TableCell className="font-mono text-[13px]">{p.bill_no || <span className="text-muted-foreground">—</span>}</TableCell>
+                          <TableCell className="tnum text-right whitespace-nowrap">{formatCurrency(p.fines_paid)}</TableCell>
+                          <TableCell className="tnum text-right whitespace-nowrap">{formatCurrency(p.interest_paid)}</TableCell>
+                          <TableCell className="tnum text-right whitespace-nowrap">{formatCurrency(p.principal_paid)}</TableCell>
+                          <TableCell className="tnum text-right font-semibold whitespace-nowrap">{formatCurrency(p.fines_paid + p.interest_paid + p.principal_paid)}</TableCell>
+                          <TableCell className="text-center">
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft hover:text-danger" aria-label={`${t('lpay.undo')}: ${formatDate(p.date, lang)}`} onClick={() => setUndoing(p)}>
-                                  <Undo2 />
+                                <Button variant="ghost" size="icon-sm" aria-label={t('ledger.printReceipt')} onClick={() => printPayment(p)}>
+                                  <Printer />
                                 </Button>
                               </TooltipTrigger>
-                              <TooltipContent>{t('lpay.undo')}</TooltipContent>
+                              <TooltipContent>{t('ledger.printReceipt')}</TooltipContent>
                             </Tooltip>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            {Number(p.in_opening) === 1 ? (
+                              <span className="sr-only">{t('lpay.inStartingFigures')}</span>
+                            ) : p.settles_topup_id != null ? null : (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft hover:text-danger" aria-label={`${t('lpay.undo')}: ${formatDate(p.date, lang)}`} onClick={() => setUndoing(p)}>
+                                    <Undo2 />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{t('lpay.undo')}</TooltipContent>
+                              </Tooltip>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -346,6 +414,33 @@ export function LoanPage({ loanId }: { loanId: number }) {
           }
         }}
       />
+      <TopUpLoanDialog
+        loan={toppingUp !== null && isOpen(l) ? l : null}
+        initialCents={toppingUp ?? 0}
+        onOpenChange={(o) => !o && setToppingUp(null)}
+        onDone={(r) => toast.success(t('ltop.done', { amount: formatCurrency(r.cash_paid) }), { duration: 10_000, action: { label: t('ltop.printVoucher'), onClick: () => setVoucherId(r.id) } })}
+      />
+      <LedgerPageDialog loan={paging ? l : null} onOpenChange={setPaging} />
+      <ConfirmDialog
+        open={untopping !== null}
+        onOpenChange={(o) => !o && setUntopping(null)}
+        danger
+        title={t('ltop.undoTitle')}
+        description={untopping ? t('ltop.undoMsg', { amount: formatCurrency(untopping.amount), date: formatDate(untopping.date, lang), cash: formatCurrency(untopping.cash_paid) }) : ''}
+        confirmLabel={t('ltop.undo')}
+        busy={undoTopup.isPending}
+        onConfirm={async () => {
+          if (!untopping) return
+          try {
+            await undoTopup.mutateAsync(untopping.id)
+            toast.success(t('ltop.undone'))
+          } catch (e) {
+            toast.error(errorMessage(e))
+          }
+          setUntopping(null)
+        }}
+      />
+      <PrintPreview open={Boolean(voucher)} onOpenChange={(o) => !o && setVoucherId(null)} title={t('ltop.voucherTitle')} html={voucher ? loanTopupVoucherHtml(l, voucher, societyName) : null} />
       <PrintPreview open={preview !== null} onOpenChange={(o) => !o && setPreview(null)} title={preview?.title ?? ''} html={preview?.html ?? null} />
       <ConfirmDialog
         open={deleting}

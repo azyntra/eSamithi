@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/lib/api/queryKeys'
 import { loansApi } from './api'
-import type { AdjustPayload, IssueLoanPayload, MigrateLoanPayload, RepayPayload } from './types'
+import type { AdjustPayload, IssueLoanPayload, MigrateLoanPayload, RepayPayload, TopupPayload } from './types'
 
 // GET /loans runs the accrual engine and writes, so it must not be refetched
 // on every window focus (requirements §6.8).
@@ -22,7 +22,7 @@ function useInvalidateLoans() {
       qc.invalidateQueries({ queryKey: qk.wallets }),
       qc.invalidateQueries({ queryKey: qk.income() }),
       qc.invalidateQueries({ queryKey: ['member-statement'] }),
-      ...(id ? [qc.invalidateQueries({ queryKey: qk.loan(id) }), qc.invalidateQueries({ queryKey: ['loan-preview', id] })] : [])
+      ...(id ? [qc.invalidateQueries({ queryKey: qk.loan(id) }), qc.invalidateQueries({ queryKey: ['loan-preview', id] }), qc.invalidateQueries({ queryKey: ['topup-preview', id] })] : [])
     ])
 }
 
@@ -40,10 +40,10 @@ export function useRepayLoan(id: number) {
 }
 // The balance on the chosen date and the split, from the server's own engine
 // (a backdated payment is split on that day's balance, not today's)
-export function useRepayPreview(id: number, date: string, amount: number, enabled: boolean, principalPart: number | null = null) {
+export function useRepayPreview(id: number, date: string, amount: number, enabled: boolean, principalPart: number | null = null, finePart: number | null = null) {
   return useQuery({
-    queryKey: ['loan-preview', id, date, amount, principalPart],
-    queryFn: () => loansApi.preview(id, date, amount, principalPart),
+    queryKey: ['loan-preview', id, date, amount, principalPart, finePart],
+    queryFn: () => loansApi.preview(id, date, amount, principalPart, finePart),
     enabled: enabled && id > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date),
     staleTime: 10_000,
     placeholderData: keepPreviousData,
@@ -62,6 +62,33 @@ export function useAdjustLoan(id: number) {
 export function useUndoAdjustment(id: number) {
   const invalidate = useInvalidateLoans()
   return useMutation({ mutationFn: (adjustmentId: number) => loansApi.undoAdjustment(id, adjustmentId), onSuccess: () => invalidate(id) })
+}
+// Top-ups: more money on the same loan
+export function useTopupPreview(id: number, date: string, amount: number, walletId: number | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['topup-preview', id, date, amount, walletId],
+    queryFn: () => loansApi.topupPreview(id, date, amount, walletId),
+    enabled: enabled && id > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date),
+    staleTime: 10_000,
+    placeholderData: keepPreviousData,
+    retry: false
+  })
+}
+export function useTopupLoan(id: number) {
+  const invalidate = useInvalidateLoans()
+  return useMutation({ mutationFn: (p: TopupPayload) => loansApi.topup(id, p), onSuccess: () => invalidate(id) })
+}
+export function useUndoTopup(id: number) {
+  const invalidate = useInvalidateLoans()
+  return useMutation({ mutationFn: (topupId: number) => loansApi.undoTopup(id, topupId), onSuccess: () => invalidate(id) })
+}
+// The paper book page; no figure moves, so only the loan itself is refetched
+export function useSetLedgerPage(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (page: string) => loansApi.setLedgerPage(id, page),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: qk.loans }), qc.invalidateQueries({ queryKey: qk.loan(id) })])
+  })
 }
 export function useDeleteLoan() {
   const qc = useQueryClient()

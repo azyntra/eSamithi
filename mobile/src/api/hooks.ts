@@ -107,9 +107,24 @@ export interface LoanPayment {
   principal_paid: number
   interest_paid: number
   fines_paid: number
+  /** set when a top-up settled this interest and fine: no cash changed hands */
+  settles_topup_id?: number | null
+}
+
+// Money added to a loan that was still open (docs/LOAN-TOP-UP-REQUIREMENTS.md)
+export interface LoanTopup {
+  id: number
+  date: string
+  amount: number
+  arrears_interest: number
+  arrears_fines: number
+  cash_paid: number
 }
 
 export interface LoanDetail extends StatementLoan {
+  /** what was lent at first; principal_amount is the total with top-ups */
+  first_amount?: number
+  topups?: LoanTopup[]
   purpose: string | null
   guarantors: string[]
   payments: LoanPayment[]
@@ -127,6 +142,8 @@ export interface SocietyInfo {
   late_fine_rate: string | null
   required_guarantors: string | null
   max_loan_limit: string | null
+  /** 'topup' (default): one loan per member, new money goes onto it */
+  second_loan_mode?: string | null
   society_phone?: string | null
   society_address?: string | null
 }
@@ -153,6 +170,9 @@ export interface MemberRequest {
   amount: number | null
   purpose: string | null
   message: string | null
+  /** 'topup' = asked for more on loan_id */
+  mode?: 'new' | 'topup' | null
+  loan_id?: number | null
   status: 'Pending' | 'Approved' | 'Rejected' | 'Done'
   staff_note: string | null
   created_at: string
@@ -163,6 +183,8 @@ export interface NewRequest {
   amount?: number
   purpose?: string
   message?: string
+  mode?: 'topup'
+  loan_id?: number
 }
 
 const STALE_MS = 60 * 1000

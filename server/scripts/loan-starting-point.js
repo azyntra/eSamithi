@@ -46,7 +46,8 @@ async function main() {
       `SELECT l.id, m.society_id, DATE_FORMAT(l.created_at, '%Y-%m-%d') AS created,
               (SELECT DATE_FORMAT(MAX(date), '%Y-%m-%d') FROM loan_payments WHERE loan_id = l.id) AS last_payment,
               (SELECT COUNT(*) FROM loan_payments WHERE loan_id = l.id AND in_opening = 0)
-              + (SELECT COUNT(*) FROM loan_adjustments WHERE loan_id = l.id) AS replayed
+              + (SELECT COUNT(*) FROM loan_adjustments WHERE loan_id = l.id)
+              + (SELECT COUNT(*) FROM loan_topups WHERE loan_id = l.id) AS replayed
        FROM loans l JOIN members m ON m.id = l.member_id
        WHERE l.status IN ('Active', 'Overdue') ORDER BY l.id`
     );

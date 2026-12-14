@@ -1,9 +1,9 @@
 import { formatCurrency } from '@/lib/format/currency'
 import { formatDate, todayIso } from '@/lib/format/dates'
 import { currentLang, translate, type TranslationKey } from '@/lib/i18n'
-import { loanPaymentReceiptNo, loanStatementNo } from '@/lib/print/numbers'
+import { loanPaymentReceiptNo, loanStatementNo, loanTopupVoucherNo } from '@/lib/print/numbers'
 import { buildReceiptHtml, printLoanStatus } from '@/lib/print/receipt'
-import type { LoanDetail, LoanPayment } from './types'
+import type { LoanDetail, LoanPayment, LoanTopup } from './types'
 
 const pt = (k: TranslationKey, vars?: Record<string, string | number>) => translate(currentLang(), k, vars)
 
@@ -28,6 +28,27 @@ export function loanPaymentReceiptHtml(loan: LoanDetail, p: LoanPayment, society
   })
 }
 
+// Handed to the member with the cash: what was lent, what was settled from it
+export function loanTopupVoucherHtml(loan: LoanDetail, u: LoanTopup, societyName: string): string {
+  return buildReceiptHtml({
+    societyName: societyName || 'eSamithi',
+    title: pt('ltop.voucherTitle'),
+    receiptNo: loanTopupVoucherNo(u.id),
+    date: formatDate(u.date, currentLang()),
+    rows: [
+      [pt('rcpt.borrower'), loan.member_name || '—'],
+      [pt('rcpt.loanRef'), `#${loan.id}`],
+      ...(u.reference ? [[pt('ltop.reference'), u.reference] as [string, string]] : []),
+      [pt('ltop.amount'), formatCurrency(u.amount)],
+      [pt('ltop.settledInterest'), formatCurrency(u.arrears_interest)],
+      [pt('ltop.settledFine'), formatCurrency(u.arrears_fines)],
+      ...loan.guarantors.map((g, i) => [i === 0 ? pt('lform.guarantor1') : pt('lform.guarantor2'), g.full_name || '—'] as [string, string])
+    ],
+    amountLabel: pt('ltop.cashPaid'),
+    amountValue: formatCurrency(u.cash_paid)
+  })
+}
+
 export function loanStatementHtml(loan: LoanDetail, societyName: string): string {
   const totalOwed = loan.principal_owed + loan.interest_owed + loan.fines_owed
   return buildReceiptHtml({
@@ -39,7 +60,13 @@ export function loanStatementHtml(loan: LoanDetail, societyName: string): string
       [pt('rcpt.borrower'), loan.member_name || '—'],
       [pt('rcpt.nic'), loan.member_nic || '—'],
       [pt('rcpt.issuedOn'), formatDate(loan.date_issued, currentLang())],
-      [pt('rcpt.originalPrincipal'), formatCurrency(loan.principal_amount)],
+      ...(loan.topups?.length
+        ? [
+            [pt('ltop.firstAmount'), formatCurrency(loan.first_amount ?? loan.principal_amount)] as [string, string],
+            ...[...loan.topups].reverse().map((u) => [pt('ltop.topupOn', { date: formatDate(u.date, currentLang()) }), formatCurrency(u.amount)] as [string, string]),
+            [pt('ltop.totalLent'), formatCurrency(loan.principal_amount)] as [string, string]
+          ]
+        : [[pt('rcpt.originalPrincipal'), formatCurrency(loan.principal_amount)] as [string, string]]),
       [pt('rcpt.remainingPrincipal'), formatCurrency(loan.principal_owed)],
       [pt('rcpt.outstandingInterest'), formatCurrency(loan.interest_owed)],
       [pt('rcpt.outstandingFine'), formatCurrency(loan.fines_owed)],

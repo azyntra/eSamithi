@@ -61,7 +61,8 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         t('common.societyId'), t('members.fullName'), t('loans.issuedDate'), t('reports.principal'),
         t('lpay.csvStartDate'), t('lpay.csvStartPrincipal'), t('lpay.csvStartInterest'), t('lpay.csvStartFine'),
         t('lpay.csvPaidCount'), t('lpay.csvPaidTotal'), t('lpay.csvLastPayment'), t('lcor.csvCount'),
-        t('lpay.csvPrincipalNow'), t('lpay.csvInterestNow'), t('lpay.csvFineNow'), t('lpay.csvTotalNow'), t('common.status')
+        t('ltop.csvCount'), t('ltop.csvTotal'), t('ltop.csvCash'),
+        t('lpay.csvPrincipalNow'), t('lpay.csvInterestNow'), t('lpay.csvFineNow'), t('lpay.csvTotalNow'), t('common.status'), t('lpg.label')
       ],
       loanCheckRows(rows, compareSocietyIds)
     )
@@ -78,7 +79,8 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         l.member_nic?.toLowerCase().includes(query) ||
         String(l.member_society_id ?? '').toLowerCase().includes(query) ||
         l.purpose?.toLowerCase().includes(query) ||
-        l.notes?.toLowerCase().includes(query)
+        l.notes?.toLowerCase().includes(query) ||
+        l.ledger_page?.toLowerCase().includes(query)
     )
   }, [rows, q])
 
@@ -141,11 +143,13 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
                     {t('loans.migrated')}
                   </Badge>
                 )}
+                {(l.topup_count ?? 0) > 0 && <Badge variant="info">{t('ltop.badge')}</Badge>}
               </div>
               <div className="truncate text-xs text-muted-foreground">
                 {l.member_society_id && <span className="tnum font-semibold text-foreground">{l.member_society_id}</span>}
                 {l.member_society_id && l.member_nic ? ' · ' : ''}
                 <span className="tnum">{l.member_nic}</span>
+                {l.ledger_page ? ` · ${t('lpg.short', { page: l.ledger_page })}` : ''}
               </div>
             </div>
           )
@@ -283,7 +287,7 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         )}
       </Card>
 
-      <IssueLoanSheet open={entry === 'new'} onOpenChange={(o) => !o && setEntry(null)} loans={rows} headerSlot={migration ? <LoanKindChooser value="new" onChange={setEntry} /> : undefined} />
+      <IssueLoanSheet open={entry === 'new'} onOpenChange={(o) => !o && setEntry(null)} loans={rows} headerSlot={migration ? <LoanKindChooser value="new" onChange={setEntry} /> : undefined} onTopUp={(loan, cents) => { setEntry(null); void navigate({ to: '/loans/$loanId', params: { loanId: loan.id }, search: { topup: cents } }) }} />
       <MigrateLoanSheet open={entry === 'existing'} onOpenChange={(o) => !o && setEntry(null)} loans={rows} headerSlot={<LoanKindChooser value="existing" onChange={setEntry} />} />
       <RepayLoanDialog loan={repaying} onOpenChange={(o) => !o && setRepaying(null)} />
 

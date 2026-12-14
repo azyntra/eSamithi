@@ -824,6 +824,82 @@ async function loanPaymentSplit(pool) {
   if (rows.length === 0) await pool.query('ALTER TABLE loan_payments ADD COLUMN chosen_principal BIGINT NULL DEFAULT NULL');
 }
 
+// A repayment split by hand in all three parts (10 Dec 2026): the fine part
+// the officer chose. NULL = the fine is paid first (the 029 rule); set only
+// together with chosen_principal, and the interest is what is left.
+async function loanPaymentFinePart(pool) {
+  const [rows] = await pool.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loan_payments' AND COLUMN_NAME = 'chosen_fines'`
+  );
+  if (rows.length === 0) await pool.query('ALTER TABLE loan_payments ADD COLUMN chosen_fines BIGINT NULL DEFAULT NULL');
+}
+
+// 031 — loan top-ups (docs/LOAN-TOP-UP-REQUIREMENTS.md, 13 Dec 2026): more
+// money lent on the same loan. `after_payment_id` fixes its place on its date,
+// as for loan_adjustments; settlement_payment_id is the payment that settled
+// the interest and fine owed, out of the top-up. loans.principal_amount is
+// everything lent (first amount + top-ups). second_loan_mode says whether a
+// member with an open loan may be given a separate one.
+async function loanTopups(pool) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS loan_topups (
+    id                    INT AUTO_INCREMENT PRIMARY KEY,
+    loan_id               INT          NOT NULL,
+    date                  DATE         NOT NULL,
+    after_payment_id      INT          NULL DEFAULT NULL,
+    amount                BIGINT       NOT NULL,
+    arrears_interest      BIGINT       NOT NULL DEFAULT 0,
+    arrears_fines         BIGINT       NOT NULL DEFAULT 0,
+    cash_paid             BIGINT       NOT NULL,
+    wallet_id             INT          NULL DEFAULT NULL,
+    settlement_payment_id INT          NULL DEFAULT NULL,
+    reference             VARCHAR(50)  NULL DEFAULT NULL,
+    notes                 VARCHAR(255) NULL DEFAULT NULL,
+    guarantors_before     JSON         NULL,
+    guarantors_after      JSON         NULL,
+    client_ref            VARCHAR(64)  NULL DEFAULT NULL,
+    created_by            INT          NULL DEFAULT NULL,
+    created_by_name       VARCHAR(255) NULL DEFAULT NULL,
+    created_at            TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_loan_topups_loan (loan_id, date, id),
+    UNIQUE KEY uq_loan_topups_ref (client_ref),
+    CONSTRAINT fk_loan_topups_loan FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
+    CONSTRAINT fk_loan_topups_wallet FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON DELETE SET NULL,
+    CONSTRAINT fk_loan_topups_settlement FOREIGN KEY (settlement_payment_id) REFERENCES loan_payments(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
+  const [cols] = await pool.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'member_requests'`
+  );
+  const has = new Set(cols.map((c) => c.COLUMN_NAME));
+  // A member's loan request: 'topup' asks for more on loan_id
+  if (!has.has('mode')) await pool.query('ALTER TABLE member_requests ADD COLUMN mode VARCHAR(10) NULL DEFAULT NULL');
+  if (!has.has('loan_id')) await pool.query('ALTER TABLE member_requests ADD COLUMN loan_id INT NULL DEFAULT NULL');
+
+  await pool.query("INSERT IGNORE INTO settings (`key`, value) VALUES ('second_loan_mode', 'topup')");
+}
+
+// 032 — the paper ledger page a loan's payments are written on (13 Dec 2026).
+// When the page is full the loan moves to a new one: loans.ledger_page is the
+// current page and loan_ledger_pages keeps every change ("12 → 45"), for the
+// office only. Pages typed into notes/purpose before this stay there.
+async function loanLedgerPage(pool) {
+  const [rows] = await pool.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loans' AND COLUMN_NAME = 'ledger_page'`
+  );
+  if (rows.length === 0) await pool.query('ALTER TABLE loans ADD COLUMN ledger_page VARCHAR(50) NULL DEFAULT NULL');
+  await pool.query(`CREATE TABLE IF NOT EXISTS loan_ledger_pages (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    loan_id         INT          NOT NULL,
+    page_from       VARCHAR(50)  NULL DEFAULT NULL,
+    page_to         VARCHAR(50)  NULL DEFAULT NULL,
+    changed_by      INT          NULL DEFAULT NULL,
+    changed_by_name VARCHAR(255) NULL DEFAULT NULL,
+    changed_at      TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_loan_ledger_pages_loan (loan_id, id),
+    CONSTRAINT fk_loan_ledger_pages_loan FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -851,5 +927,8 @@ module.exports = [
   { id: '026_loan_opening', up: loanOpening },
   { id: '027_loan_adjustments', up: loanAdjustments },
   { id: '028_loan_notes', up: loanNotes },
-  { id: '029_loan_payment_split', up: loanPaymentSplit }
+  { id: '029_loan_payment_split', up: loanPaymentSplit },
+  { id: '030_loan_payment_fine_part', up: loanPaymentFinePart },
+  { id: '031_loan_topups', up: loanTopups },
+  { id: '032_loan_ledger_page', up: loanLedgerPage }
 ];

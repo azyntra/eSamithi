@@ -1527,7 +1527,19 @@ export const en = {
   'mob.hubDraftsGroup': 'Drafts — not published yet',
   'mob.hubNoPagesYet': 'no pages yet',
   'mob.hubOpenN': '{n} to answer',
-  'mob.hubOpening': 'Opening…'
+  'mob.hubOpening': 'Opening…',
+  'mob.loanIncrease': 'Increase my loan',
+  'mob.loanIncreaseHint': 'Ask the office to add money to your loan. They decide and reply here.',
+  'mob.loanIncreaseInfo': 'This is added to your loan of {date}. Still to pay now: {owed}. Interest and fines owed that day are taken from the new money.',
+  'mob.loanIncreaseAmount': 'How much more? (Rs.)',
+  'mob.loanIncreased': 'Loan increased',
+  'mob.loanHistory': 'Loan history',
+  'mob.topupSettled': 'Interest and fines paid from it',
+  'mob.topupCash': 'Cash given to you',
+  'mob.settledFromTopup': 'Paid from the loan increase',
+  'mob.totalLent': 'Total lent {amount}',
+  'mob.firstPlusTopups': 'First loan {first} + added {added}',
+  'mob.rcptFromTopup': 'Deducted from the loan increase'
 }
 
 export type TranslationKey = keyof typeof en

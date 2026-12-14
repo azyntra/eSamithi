@@ -54,9 +54,10 @@ mockApi(
     if (date < '2026-09-19') return HttpResponse.json({ error: "Payments dated before 2026-09-19 are already part of this loan's starting figures" }, { status: 400 })
     const amount = Number(url.searchParams.get('amount'))
     const part = url.searchParams.get('principal_part')
+    const finePart = Number(url.searchParams.get('fine_part') ?? 0)
     // October: one month's interest owed, no fine yet
     if (part != null) {
-      const interest = amount - Number(part)
+      const interest = amount - Number(part) - finePart
       return HttpResponse.json({
         date,
         before: { principal_owed: rs(100000), interest_owed: rs(2000), fines_owed: 0 },
@@ -115,28 +116,38 @@ describe('recording a paper bill with its real date', () => {
 })
 
 describe('splitting a repayment by hand', () => {
-  it('pays the fine first, takes the principal the officer chose, and sends it', async () => {
+  it('takes all three parts as typed, makes the amount their total, and sends them', async () => {
     renderWithApp(<RepayLoanDialog loan={LOAN} onOpenChange={() => {}} />)
     fireEvent.change(screen.getByLabelText(/^date/i), { target: { value: '2026-10-17' } })
-    await userEvent.type(screen.getByLabelText(/repayment amount/i), '5000')
+    await userEvent.type(screen.getByLabelText(/repayment amount/i), '2000')
     const split = await screen.findByTestId('repay-split')
     await userEvent.click(within(split).getByLabelText(/split by hand/i))
+
+    // The boxes start from the automatic split; the amount becomes read-only
+    const fine = within(split).getByLabelText(/to fine/i)
+    const interest = within(split).getByLabelText(/to interest/i)
     const principal = within(split).getByLabelText(/to principal/i)
+    await waitFor(() => expect(interest).toHaveValue('2,000.00'))
+    expect(screen.getByLabelText(/repayment amount/i)).toHaveAttribute('readonly')
 
-    // Too little to principal leaves more interest than was owed: the server says why
-    await userEvent.clear(principal)
-    await userEvent.type(principal, '1000')
+    // More interest than was owed: the server says why
+    await userEvent.clear(interest)
+    await userEvent.type(interest, '4000')
     expect(await within(split).findByText(/put more in capital/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/repayment amount/i)).toHaveValue('4,000.00')
 
-    await userEvent.click(within(split).getByRole('button', { name: /all to principal/i }))
-    await waitFor(() => expect(principal).toHaveValue('5,000.00'))
+    // As on the paper bill: interest 2,000, principal 3,000, no fine
+    await userEvent.clear(interest)
+    await userEvent.type(interest, '2000')
+    await userEvent.type(principal, '3000')
+    await userEvent.type(fine, '0')
     await waitFor(() => expect(within(split).queryByText(/put more in capital/i)).not.toBeInTheDocument())
-    expect(within(split).getByText(/applied to interest/i).nextSibling).toHaveTextContent('Rs. 0.00')
+    expect(screen.getByLabelText(/repayment amount/i)).toHaveValue('5,000.00')
 
     await userEvent.selectOptions(screen.getByLabelText(/deposit to wallet/i), '1')
     await userEvent.click(screen.getByRole('button', { name: /record repayment/i }))
     await waitFor(() => expect(repaid).toHaveLength(1))
-    expect(repaid[0]).toMatchObject({ amount: rs(5000), principal_part: rs(5000), date: '2026-10-17' })
+    expect(repaid[0]).toMatchObject({ amount: rs(5000), principal_part: rs(3000), fine_part: 0, date: '2026-10-17' })
   })
 })
 
@@ -207,6 +218,6 @@ describe('loan helpers', () => {
   it('lists loans for the treasurer in society ID order, in rupees', () => {
     const rows = loanCheckRows([{ ...LOAN, id: 9, member_society_id: '10' }, { ...LOAN, id: 8, member_society_id: '2' }, LOAN], compareSocietyIds)
     expect(rows.map((r) => r[0])).toEqual(['01', '2', '10'])
-    expect(rows[0]).toEqual(['01', 'Test Borrower', '2024-07-02', '100000.00', '2026-09-19', '100000.00', '2000.00', '0.00', 1, '2000.00', '2026-10-17', 0, '100000.00', '6000.00', '300.00', '106300.00', 'Overdue'])
+    expect(rows[0]).toEqual(['01', 'Test Borrower', '2024-07-02', '100000.00', '2026-09-19', '100000.00', '2000.00', '0.00', 1, '2000.00', '2026-10-17', 0, 0, '0.00', '0.00', '100000.00', '6000.00', '300.00', '106300.00', 'Overdue', ''])
   })
 })

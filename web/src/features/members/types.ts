@@ -112,7 +112,7 @@ export interface MemberPayload {
 export interface MemberStatement {
   income: Array<{ id: number; date: string; amount: number; status: string; payment_method: string; loan_id: number | null; type_name: string; type_code: string | null }>
   expenses: Array<{ id: number; date: string; amount: number; status: string; payment_method: string; type_name: string; type_code: string | null }>
-  loans: Array<{ id: number; principal_amount: number; principal_owed: number; interest_owed: number; fines_owed: number; date_issued: string; status: string; is_migrated: number }>
+  loans: Array<{ id: number; principal_amount: number; principal_owed: number; interest_owed: number; fines_owed: number; date_issued: string; status: string; is_migrated: number; topup_count?: number }>
   guarantees: Array<{ id: number; date_issued: string; status: string; borrower_name: string | null }>
 }
 

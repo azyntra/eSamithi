@@ -9,7 +9,7 @@ export function esc(s: string | number | null | undefined): string {
   return String(s ?? '—').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-const PAYMENT_METHOD_KEYS: Record<string, TranslationKey> = { Cash: 'rcpt.pmCash', 'Bank Transfer': 'rcpt.pmBankTransfer', Cheque: 'rcpt.pmCheque' }
+const PAYMENT_METHOD_KEYS: Record<string, TranslationKey> = { Cash: 'rcpt.pmCash', 'Bank Transfer': 'rcpt.pmBankTransfer', Cheque: 'rcpt.pmCheque', 'Deducted from top-up': 'ltop.methodSettled' }
 const LOAN_STATUS_KEYS: Record<string, TranslationKey> = { Active: 'rcpt.stActive', Overdue: 'rcpt.stOverdue', Paid: 'rcpt.stPaid', Defaulted: 'rcpt.stDefaulted', Void: 'rcpt.stVoid', Voided: 'rcpt.stVoid' }
 
 export function printPaymentMethod(method: string | null | undefined): string {

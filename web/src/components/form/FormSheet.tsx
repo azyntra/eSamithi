@@ -12,6 +12,7 @@ interface FormSheetProps {
   description?: ReactNode
   dirty?: boolean
   submitting?: boolean
+  submitDisabled?: boolean
   submitLabel: ReactNode
   onSubmit: (e: FormEvent<HTMLFormElement>) => void
   children: ReactNode
@@ -21,7 +22,7 @@ interface FormSheetProps {
 
 // Form container: Sheet on desktop, full-height panel on phones, sticky
 // footer, and a discard guard when the form is dirty (requirements FR-2.8).
-export function FormSheet({ open, onOpenChange, title, description, dirty = false, submitting = false, submitLabel, onSubmit, children, footerStart, wide = false }: FormSheetProps) {
+export function FormSheet({ open, onOpenChange, title, description, dirty = false, submitting = false, submitDisabled = false, submitLabel, onSubmit, children, footerStart, wide = false }: FormSheetProps) {
   const { t } = useT()
   const [confirmDiscard, setConfirmDiscard] = useState(false)
 
@@ -48,7 +49,7 @@ export function FormSheet({ open, onOpenChange, title, description, dirty = fals
                 <Button type="button" variant="outline" onClick={() => requestClose(false)} disabled={submitting}>
                   {t('common.cancel')}
                 </Button>
-                <Button type="submit" loading={submitting}>
+                <Button type="submit" loading={submitting} disabled={submitDisabled}>
                   {submitLabel}
                 </Button>
               </div>

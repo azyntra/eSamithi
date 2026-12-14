@@ -48,6 +48,9 @@ export interface MemberRequest {
   member_phone: string | null
   // 'concern' = a member's in-app report to the officers (Play Child Safety Standards)
   type: 'loan' | 'correction' | 'concern'
+  /** 'topup' = wants more on loan_id, not a separate loan */
+  mode?: 'new' | 'topup' | null
+  loan_id?: number | null
   amount: number | null
   purpose: string | null
   message: string | null

@@ -181,3 +181,65 @@ test('an older bill entered later that breaks a split by hand is a misfit of the
   const r = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-10', amount: rs(2000) }, later], until: '2026-10-31', ...RATES });
   assert.deepStrictEqual(r.misfits.map((m) => [m.id, m.reason]), [[1, 'interest']]);
 });
+
+// ── All three parts by hand (chosenFines with chosenPrincipal): as on the
+// paper bill; the fine is not paid first, and the rest is interest ──
+
+test('a split by hand in all three parts pays the chosen fine, capital and the rest to interest', () => {
+  // On 25 Oct: fine 100, interest 4,000
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 1, date: '2026-10-25', amount: rs(3050), chosenPrincipal: rs(1000), chosenFines: rs(50) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(r.splits.map((s) => [s.fines, s.interest, s.principal, s.byHand, s.fineByHand]), [[rs(50), rs(2000), rs(1000), true, true]]);
+  // The fine not paid stays owed; it does not grow (fines are charged on interest only)
+  assert.deepStrictEqual([r.principal, r.interest, r.fines], [rs(99000), rs(2000), rs(50)]);
+  assert.deepStrictEqual(r.misfits, []);
+});
+
+test('a fine part of zero leaves the whole fine owed', () => {
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 1, date: '2026-10-25', amount: rs(1000), chosenPrincipal: rs(1000), chosenFines: 0 }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(r.splits.map((s) => [s.fines, s.interest, s.principal]), [[0, 0, rs(1000)]]);
+  assert.deepStrictEqual(r.fines, rs(100));
+});
+
+test('a chosen fine part cannot be more than the fine owed, nor the parts more than the payment', () => {
+  const fine = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-25', amount: rs(1200), chosenPrincipal: rs(1000), chosenFines: rs(200) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(fine.misfits.map((m) => m.reason), ['fine']);
+  // A misfit is split automatically: fine first
+  assert.deepStrictEqual(fine.splits.map((s) => [s.fines, s.interest, s.principal]), [[rs(100), rs(1100), 0]]);
+  const parts = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-25', amount: rs(1000), chosenPrincipal: rs(1000), chosenFines: rs(50) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(parts.misfits.map((m) => m.reason), ['parts']);
+  const interest = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-25', amount: rs(6000), chosenPrincipal: rs(1000), chosenFines: 0 }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(interest.misfits.map((m) => m.reason), ['interest']);
+});
+
+test('an older bill that removes the fine a later chosen fine part paid makes it a misfit', () => {
+  const later = { id: 1, date: '2026-10-25', amount: rs(1100), chosenPrincipal: rs(1000), chosenFines: rs(100) };
+  assert.deepStrictEqual(computeLoan({ opening: OPENING, payments: [later], until: '2026-10-31', ...RATES }).misfits, []);
+  // A 10 Oct bill pays September's interest, so nothing is fined on 19 Oct
+  const r = computeLoan({ opening: OPENING, payments: [{ id: 'new', date: '2026-10-10', amount: rs(2000) }, later], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual(r.misfits.map((m) => [m.id, m.reason]), [[1, 'fine']]);
+});
+
+// ── Top-ups: more principal on the same loan, after the day's charge ──
+
+test('a top-up adds to the principal and the next charge is on all of it', () => {
+  const r = computeLoan({ opening: { ...OPENING, interest: 0 }, topups: [{ id: 1, date: '2026-10-10', after: 0, amount: rs(50000) }], until: '2026-10-31', ...RATES });
+  assert.deepStrictEqual([r.principal, r.interest, r.fines], [rs(150000), rs(3000), 0]);
+  assert.deepStrictEqual(r.topups.map((u) => [u.before.principal, u.principal, u.nextCharge]), [[rs(100000), rs(150000), '2026-10-19']]);
+});
+
+test('on the charge day a top-up and its settlement come after the charge', () => {
+  const settlement = { id: 5, date: '2026-10-19', amount: rs(4100), afterCharge: true };
+  const r = computeLoan({ opening: OPENING, payments: [settlement], topups: [{ id: 1, date: '2026-10-19', after: 5, amount: rs(50000) }], until: '2026-11-19', ...RATES });
+  assert.deepStrictEqual(r.splits.map((s) => [s.fines, s.interest, s.principal]), [[rs(100), rs(4000), 0]]);
+  // Only 19 Nov is charged on the new money
+  assert.deepStrictEqual([r.principal, r.interest, r.fines, r.status], [rs(150000), rs(3000), 0, 'Active']);
+});
+
+test('a backdated top-up re-splits later automatic payments and unsettles a later split by hand', () => {
+  const auto = { id: 1, date: '2026-10-25', amount: rs(10000) };
+  const topups = [{ id: 1, date: '2026-10-10', after: 0, amount: rs(50000) }];
+  // 19 Oct: fine 100, interest 2,000 + 3,000
+  assert.deepStrictEqual(computeLoan({ opening: OPENING, payments: [auto], topups, until: '2026-10-31', ...RATES }).splits.map((s) => [s.fines, s.interest, s.principal]), [[rs(100), rs(5000), rs(4900)]]);
+  const settled = [{ id: 2, date: '2026-10-10', amount: rs(2000), afterCharge: true }, { id: 1, date: '2026-10-25', amount: rs(5100), chosenPrincipal: rs(1000) }];
+  assert.deepStrictEqual(computeLoan({ opening: OPENING, payments: settled, topups, until: '2026-10-31', ...RATES }).misfits.map((m) => m.reason), ['interest']);
+});

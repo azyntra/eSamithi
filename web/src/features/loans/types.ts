@@ -32,6 +32,74 @@ export interface Loan {
   last_payment_date?: string | null
   /** Balance corrections entered by the office (loan_adjustments) */
   corrections_count?: number
+  /** The paper book page this loan's payments are written on; office only */
+  ledger_page?: string | null
+  /** More money lent on this loan; principal_amount already includes it */
+  topup_count?: number
+  topup_total?: number
+  topup_cash?: number
+  last_topup_date?: string | null
+}
+
+/** More money lent on the same loan. The interest and fine owed that day were
+ *  settled out of it; the member got cash_paid. */
+export interface LoanTopup {
+  id: number
+  date: string
+  amount: number
+  arrears_interest: number
+  arrears_fines: number
+  cash_paid: number
+  wallet_id: number | null
+  wallet_name?: string | null
+  settlement_payment_id: number | null
+  reference: string | null
+  notes: string | null
+  guarantors_changed?: boolean
+  created_by_name: string | null
+  created_at: string
+}
+
+export interface LedgerPageChange {
+  id: number
+  page_from: string | null
+  page_to: string | null
+  changed_by_name: string | null
+  changed_at: string
+}
+
+export interface TopupPayload {
+  amount: number
+  date: string
+  wallet_id: number
+  reference: string | null
+  notes: string | null
+  /** Only when a guarantor was replaced */
+  guarantor_ids?: number[]
+  client_ref: string
+}
+
+export interface TopupResult {
+  success: boolean
+  id: number
+  cash_paid: number
+  status: LoanStatus
+  principal_owed: number
+}
+
+/** GET /loans/:id/topup-preview */
+export interface TopupPreview {
+  date: string
+  amount: number
+  before: { principal_owed: number; interest_owed: number; fines_owed: number }
+  arrears: number
+  cash_to_member: number
+  new_principal: number
+  next_charge: { date: string; amount: number }
+  headroom: number | null
+  later_payments: number
+  error: string | null
+  error_code: string | null
 }
 
 export interface Guarantor {
@@ -52,8 +120,12 @@ export interface LoanPayment {
   amount?: number | null
   /** 1 = already inside the starting figures: never re-split or undone */
   in_opening?: number
-  /** Split by hand: the principal part the officer chose (the fine is paid first) */
+  /** Split by hand: the principal part the officer chose */
   chosen_principal?: number | null
+  /** Split by hand in all three parts: the fine part chosen (null = the fine was paid first) */
+  chosen_fines?: number | null
+  /** Paid out of this top-up, not by the member; undone only with it */
+  settles_topup_id?: number | null
   wallet_id: number | null
   income_ledger_id: number | null
 }
@@ -78,6 +150,31 @@ export interface LoanDetail extends Loan {
   guarantors: Guarantor[]
   payments: LoanPayment[]
   adjustments?: LoanAdjustment[]
+  topups?: LoanTopup[]
+  /** principal_amount without the top-ups */
+  first_amount?: number
+  ledger_pages?: LedgerPageChange[]
+}
+
+export type HistoryRow = { kind: 'payment'; payment: LoanPayment } | { kind: 'topup'; topup: LoanTopup }
+
+/** Payments (newest first, as the server sends them) with each top-up in its
+ *  place: just above the settlement it paid, else above the older payments. */
+export function loanHistory(payments: LoanPayment[], topups: LoanTopup[] = []): HistoryRow[] {
+  const rows: HistoryRow[] = []
+  const left = [...topups]
+  const put = (take: (u: LoanTopup) => boolean) => {
+    for (let i = 0; i < left.length; ) {
+      if (take(left[i])) rows.push({ kind: 'topup', topup: left.splice(i, 1)[0] })
+      else i++
+    }
+  }
+  for (const p of payments) {
+    put((u) => (u.settlement_payment_id ? u.settlement_payment_id === p.id : u.date >= p.date))
+    rows.push({ kind: 'payment', payment: p })
+  }
+  put(() => true)
+  return rows
 }
 
 export interface AdjustPayload {
@@ -103,6 +200,7 @@ export interface IssueLoanPayload {
   principal_amount: number
   purpose: string
   notes?: string | null
+  ledger_page?: string | null
   date_issued: string
   disbursement_wallet_id: number
   guarantor_ids: number[]
@@ -119,6 +217,7 @@ export interface MigrateLoanPayload {
   status?: 'Defaulted'
   guarantor_ids: number[]
   purpose: string | null
+  ledger_page?: string | null
 }
 
 export interface RepayPayload {
@@ -130,6 +229,8 @@ export interface RepayPayload {
   notes: string | null
   /** Split by hand: the principal part; leave out to split automatically */
   principal_part?: number | null
+  /** Split by hand: the fine part (only with principal_part); the rest of the amount is interest */
+  fine_part?: number | null
 }
 
 export interface RepayResult {
@@ -145,6 +246,7 @@ export interface RepayPreview {
   before: { principal_owed: number; interest_owed: number; fines_owed: number }
   allocation: { fines_paid: number; interest_paid: number; principal_paid: number }
   by_hand?: boolean
+  fine_by_hand?: boolean
   later_payments: number
   error: string | null
 }
@@ -169,11 +271,15 @@ export function loanCheckRows(loans: Loan[], compareIds: (a?: string | null, b?:
       rs(l.payments_since_total ?? 0),
       l.last_payment_date ?? '',
       l.corrections_count ?? 0,
+      l.topup_count ?? 0,
+      rs(l.topup_total ?? 0),
+      rs(l.topup_cash ?? 0),
       rs(l.principal_owed),
       rs(l.interest_owed),
       rs(l.fines_owed),
       rs(l.principal_owed + l.interest_owed + l.fines_owed),
-      l.status
+      l.status,
+      l.ledger_page ?? ''
     ])
 }
 
