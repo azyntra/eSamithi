@@ -1,0 +1,40 @@
+---
+// A realistic phone (generic, no brand): metal edge with side buttons, black
+// bezel, camera cut-out, rounded screen, home indicator and a glass reflection.
+// Sized in cqw, so it scales cleanly. The slot is the screen (use PhoneScreen).
+interface Props { class?: string }
+const { class: cls } = Astro.props
+---
+<div class:list={['phone-wrap', cls]}><div class="phone-dev">
+  <span class="side vol-up" aria-hidden="true"></span>
+  <span class="side vol-down" aria-hidden="true"></span>
+  <span class="side power" aria-hidden="true"></span>
+  <div class="bezel">
+    <div class="pscreen">
+      <slot />
+      <span class="island" aria-hidden="true"><i></i></span>
+      <span class="home-ind" aria-hidden="true"></span>
+      <span class="glare" aria-hidden="true"></span>
+    </div>
+  </div>
+</div></div>
+
+<style>
+  /* The wrapper is the size container: cqw used on an element resolves
+     against its ancestor container, so the frame itself must sit inside it. */
+  .phone-wrap { container-type: inline-size; width: 100%; }
+  .phone-dev { position: relative; padding: 1.1cqw; border-radius: 16.5cqw;
+    background: linear-gradient(135deg, #D9DDE3 0%, #7D838E 18%, #C9CDD4 38%, #5F656F 62%, #B9BEC6 82%, #6C727C 100%);
+    box-shadow: 0 7cqw 14cqw -5cqw rgba(0, 0, 0, .75), 0 0 14cqw -4cqw rgba(43, 91, 255, .45); }
+  .bezel { border-radius: 15.4cqw; padding: 2.9cqw; background: #050608; box-shadow: inset 0 0 0 .35cqw #15171c; }
+  .pscreen { position: relative; border-radius: 12.6cqw; overflow: hidden; background: #fff; isolation: isolate; }
+  .island { position: absolute; z-index: 3; top: 2.6cqw; left: 50%; width: 27cqw; height: 7.6cqw; margin-left: -13.5cqw; border-radius: 99px; background: #000; }
+  .island i { position: absolute; right: 2.6cqw; top: 50%; width: 3.2cqw; height: 3.2cqw; margin-top: -1.6cqw; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #2c3a55 0 20%, #0b0f18 55%); }
+  .home-ind { position: absolute; z-index: 3; bottom: 1.7cqw; left: 50%; width: 34cqw; height: 1.25cqw; margin-left: -17cqw; border-radius: 99px; background: rgba(15, 23, 42, .82); }
+  .glare { position: absolute; z-index: 4; inset: 0; pointer-events: none; background: linear-gradient(120deg, rgba(255, 255, 255, .14) 0%, rgba(255, 255, 255, 0) 34%); }
+  .side { position: absolute; width: 1.1cqw; border-radius: .6cqw; background: linear-gradient(90deg, #6C727C, #C9CDD4, #7D838E); }
+  .vol-up { left: -.8cqw; top: 21%; height: 9%; }
+  .vol-down { left: -.8cqw; top: 32%; height: 9%; }
+  .power { right: -.8cqw; top: 25%; height: 14%; }
+</style>

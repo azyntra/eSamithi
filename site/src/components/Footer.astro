@@ -1,0 +1,87 @@
+---
+import { t, path, LINKS, type Lang } from '../i18n'
+interface Props { lang: Lang; slug: string }
+const { lang, slug } = Astro.props
+const d = t(lang)
+const f = d.footer
+const cols = [
+  { h: f.product, links: [[f.office, path(lang, 'office')], [f.members, path(lang, 'members-app')], [f.desktop, path(lang, 'download')], [f.download, path(lang, 'download')]] },
+  { h: f.getStarted, links: [[f.demo, path(lang, 'demo')], [f.start, path(lang, 'get-started')], [f.security, path(lang, 'security')]] },
+  { h: f.help, links: [[f.contact, path(lang, 'contact')], [f.whatsapp, `https://wa.me/${LINKS.whatsappNumber}`]] },
+  { h: f.company, links: [[f.about, path(lang, 'about')], [f.azyntra, LINKS.azyntra], [f.privacy, path(lang, 'privacy')], [f.child, path(lang, 'child-safety')]] }
+]
+---
+<footer class="ftr night">
+  <div class="dots" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="ftr-top">
+      <div class="brand">
+        <a class="logo" href={path(lang)}><span class="mark" aria-hidden="true">eS</span><span class="word">eSamithi</span></a>
+        <p>{d.meta.home.desc}</p>
+        <a class="btn btn-light btn-sm play" href={LINKS.play} data-umami-event="cta_click" data-umami-event-which="play" data-umami-event-page="footer">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l10 9-10 9z" fill="#00B5A3"/><path d="M4 3l13 7.4-3 1.6z" fill="#2B5BFF"/><path d="M4 21l13-7.4-3-1.6z" fill="#F59E0B"/></svg>{f.play}
+        </a>
+      </div>
+      {cols.map((c) => (
+        <nav aria-label={c.h}>
+          <h2>{c.h}</h2>
+          <ul>{c.links.map(([label, href]) => <li><a href={href}>{label}</a></li>)}</ul>
+        </nav>
+      ))}
+    </div>
+    <div class="ftr-bottom">
+      <span>© {new Date().getFullYear()} Azyntra Technologies · {f.made} 🇱🇰</span>
+      <div class="ftr-tools">
+        <div class="lang-mini">
+          <a href={path('si', slug)} lang="si" aria-current={lang === 'si' ? 'true' : undefined} data-lang-switch>සිංහල</a>
+          <a href={path('en', slug)} lang="en" aria-current={lang === 'en' ? 'true' : undefined} data-lang-switch>English</a>
+        </div>
+        <div class="motion" role="group" aria-label={f.motion}>
+          <span aria-hidden="true">{f.motion}:</span>
+          <button type="button" data-motion-set="full">{f.motionFull}</button>
+          <button type="button" data-motion-set="lite">{f.motionLite}</button>
+          <button type="button" data-motion-set="still">{f.motionOff}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .ftr { padding: 72px 0 calc(40px + env(safe-area-inset-bottom)); font-size: 15px; }
+  .ftr-top { display: grid; grid-template-columns: 1.6fr repeat(4, 1fr); gap: 32px; }
+  .brand p { margin-top: 14px; color: rgba(255, 255, 255, .62); max-width: 340px; line-height: 1.6; }
+  .play { margin-top: 18px; }
+  .logo { display: inline-flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; }
+  .mark { width: 34px; height: 34px; border-radius: 10px; background: var(--grad-brand); display: grid; place-items: center; font-weight: 800; font-size: 14px; font-family: var(--font-latin); }
+  .word { font-weight: 800; font-size: 19px; font-family: var(--font-latin); }
+  h2 { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--teal-ink); font-weight: 600; }
+  :global(html:lang(si)) h2 { text-transform: none; letter-spacing: 0; }
+  ul { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 4px; }
+  li a { color: rgba(255, 255, 255, .78); text-decoration: none; display: inline-block; padding: 6px 0; }
+  li a:hover { color: #fff; text-decoration: underline; }
+  .ftr-bottom { margin-top: 56px; padding-top: 24px; border-top: 1px solid rgba(255, 255, 255, .1); display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; align-items: center; color: rgba(255, 255, 255, .62); }
+  .ftr-tools { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .lang-mini, .motion { display: flex; gap: 4px; align-items: center; padding: 3px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .16); }
+  .motion span { padding: 0 6px 0 10px; }
+  .lang-mini a, .motion button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 0; background: transparent; color: rgba(255, 255, 255, .78); text-decoration: none; display: grid; place-items: center; cursor: pointer; font-size: 14px; }
+  .lang-mini a[lang='si'] { font-family: var(--font-si); }
+  .lang-mini a[aria-current], .motion button[aria-pressed='true'] { background: rgba(255, 255, 255, .14); color: #fff; }
+  @media (max-width: 960px) { .ftr-top { grid-template-columns: 1fr 1fr; } .brand { grid-column: 1 / -1; } }
+</style>
+
+<script>
+  // Footer motion switch (§11.3): remembered in localStorage, never a cookie.
+  const html = document.documentElement
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-motion-set]')
+  const sync = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.motionSet === html.dataset.motion)))
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    const m = b.dataset.motionSet || 'full'
+    html.dataset.motion = m
+    delete html.dataset.motionAuto
+    try { localStorage.setItem('esamithi.motion', m) } catch {}
+    sync()
+    document.dispatchEvent(new CustomEvent('esamithi:motion', { detail: m }))
+  }))
+  sync()
+</script>

@@ -1,0 +1,231 @@
+---
+// Home (§5.1): hero → paper-to-light → two apps → features → films → trust →
+// people + steps → member corner → FAQ → final call.
+import { Image } from 'astro:assets'
+import Base from '../layouts/Base.astro'
+import Aurora from '../components/Aurora.astro'
+import PaperToLight from '../components/PaperToLight.astro'
+import LiveLink from '../components/LiveLink.astro'
+import Films from '../components/Films.astro'
+import Faq from '../components/Faq.astro'
+import QR from '../components/QR.astro'
+import Laptop from '../components/devices/Laptop.astro'
+import Phone from '../components/devices/Phone.astro'
+import PhoneScreen from '../components/devices/PhoneScreen.astro'
+import FinalBand from '../components/FinalBand.astro'
+import dash from '../assets/screens/dashboard.jpg'
+import loans from '../assets/screens/loans.jpg'
+import appHome from '../assets/app/home.jpg'
+import appHomeSi from '../assets/app/home-si.jpg'
+import people from '../assets/photos/members.jpg'
+import { t, path, SITE, LINKS, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const h = d.home
+const icons = ['M', 'Rs', 'W', 'R', 'A', 'Ag', 'N', 'P']
+const faqLd = {
+  '@context': 'https://schema.org', '@type': 'FAQPage', inLanguage: lang === 'si' ? 'si-LK' : 'en-LK',
+  mainEntity: h.faq.map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } }))
+}
+const appsLd = [
+  { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'eSamithi office web app', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, Windows, macOS', url: LINKS.office, publisher: { '@id': `${SITE}/#org` }, inLanguage: ['si', 'en'] },
+  { '@context': 'https://schema.org', '@type': 'MobileApplication', name: 'eSamithi member app', applicationCategory: 'FinanceApplication', operatingSystem: 'Android, iOS (web app)', installUrl: LINKS.play, publisher: { '@id': `${SITE}/#org` }, inLanguage: ['si', 'en'] }
+]
+---
+<Base lang={lang} slug="" title={d.meta.home.title} desc={d.meta.home.desc} jsonld={[faqLd, ...appsLd]}>
+  <section class="night grain hero">
+    <Aurora />
+    <div class="dots"></div>
+    <div class="wrap hero-grid">
+      <div class="copy">
+        <div class="kicker">{h.eyebrow}</div>
+        <h1 class="h1">{h.h1a} <span class="gt">{h.h1b}</span></h1>
+        <p class="lead">{h.sub}</p>
+        <div class="actions">
+          <a class="btn btn-primary" href={path(lang, 'demo')} data-umami-event="cta_click" data-umami-event-which="demo" data-umami-event-page="home">{d.cta.demo}</a>
+          <a class="btn btn-glass" href="#films">{h.watch}</a>
+        </div>
+        <a class="link-arrow member-link" href={path(lang, 'members-app')}>{h.memberLink}</a>
+      </div>
+      <div class="visual">
+        <Laptop tilt class="hero-laptop">
+          <Image src={dash} alt={h.dashAlt} widths={[640, 960, 1440]} sizes="(max-width: 900px) 92vw, 640px" loading="eager" fetchpriority="high" />
+        </Laptop>
+        <div class="hero-phone">
+          <Phone>
+            <PhoneScreen src={lang === 'si' ? appHomeSi : appHome} alt={h.phoneAlt} light sizes="190px" widths={[200, 400]} loading="eager" />
+          </Phone>
+        </div>
+        <div class="chip glass" aria-hidden="true">
+          <span class="dot"></span>
+          <span><b>{h.chipTitle}</b><small>{h.chipBody}</small></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section night replace" id="replace">
+    <div class="dots"></div>
+    <div class="wrap"><PaperToLight lang={lang} /></div>
+  </section>
+
+  <section class="section paper" id="features">
+    <div class="wrap">
+      <div class="kicker">{h.feat.kicker}</div>
+      <h2 class="h2">{h.feat.title}</h2>
+      <div class="bento">
+        <a class="card lift big" href={path(lang, 'office')}>
+          <div class="kicker">{h.feat.bigKicker}</div>
+          <h3>{h.feat.bigTitle}</h3>
+          <p>{h.feat.bigBody}</p>
+          <div class="big-shot"><Image src={loans} alt={h.feat.bigAlt} widths={[480, 800]} sizes="(max-width: 900px) 92vw, 560px" loading="lazy" /></div>
+        </a>
+        {h.feat.items.map((f, i) => (
+          <div class="card lift">
+            <span class="icon-chip" aria-hidden="true">{icons[i]}</span>
+            <h3>{f.title}</h3>
+            <p>{f.line}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section night grain" id="two-apps">
+    <Aurora />
+    <div class="wrap">
+      <div class="center head">
+        <div class="kicker">{h.two.kicker}</div>
+        <h2 class="h2">{h.two.title}</h2>
+        <p class="lead">{h.two.sub}</p>
+      </div>
+      <LiveLink lang={lang} />
+    </div>
+  </section>
+
+  <section class="section white" id="trust">
+    <div class="wrap">
+      <div class="kicker">{h.trust.kicker}</div>
+      <h2 class="h2">{h.trust.title}</h2>
+      <div class="grid-auto trust">
+        {h.trust.items.map((x, i) => (
+          <div class="card">
+            <span class="icon-chip" aria-hidden="true">{['DB', 'PIN', '✓'][i]}</span>
+            <h3>{x.title}</h3>
+            <p>{x.body}</p>
+          </div>
+        ))}
+      </div>
+      <p class="more"><a class="link-arrow" href={path(lang, 'security')}>{h.trust.link}</a></p>
+    </div>
+  </section>
+
+  <section class="section night grain" id="films">
+    <Aurora />
+    <div class="wrap">
+      <div class="center head">
+        <div class="kicker">{h.films.kicker}</div>
+        <h2 class="h2">{h.films.title}</h2>
+        <p class="lead">{h.films.sub}</p>
+      </div>
+      <Films lang={lang} />
+    </div>
+  </section>
+
+  <section class="section paper" id="people">
+    <div class="wrap split">
+      <figure class="photo">
+        <Image src={people} alt={h.people.alt} widths={[480, 800, 1200]} sizes="(max-width: 900px) 92vw, 560px" loading="lazy" />
+        <figcaption>{h.people.caption}</figcaption>
+      </figure>
+      <div>
+        <div class="kicker">{h.people.kicker}</div>
+        <h2 class="h2">{h.people.title}</h2>
+        <p class="lead body">{h.people.body}</p>
+        <h3 class="steps-title">{h.people.stepsTitle}</h3>
+        <ol class="steps">
+          {h.steps.map((s, i) => (
+            <li><span class="num">{i + 1}</span><div><b>{s.title}</b><p>{s.body}</p></div></li>
+          ))}
+        </ol>
+        <a class="link-arrow" href={path(lang, 'get-started')}>{h.people.stepsLink}</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section white" id="members">
+    <div class="wrap">
+      <div class="corner card">
+        <div>
+          <h2 class="h2">{h.corner.title}</h2>
+          <p class="lead">{h.corner.body}</p>
+          <div class="actions">
+            <a class="btn btn-dark" href={LINKS.play} data-umami-event="store_click" data-umami-event-store="play">{d.footer.play}</a>
+            <a class="link-arrow ios" href={LINKS.memberWeb}>{h.corner.iphone}</a>
+          </div>
+        </div>
+        <div class="qr"><QR text={SITE + path(lang, 'members-app')} label={h.corner.qr} /></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section paper" id="faq">
+    <div class="wrap narrow"><Faq title={h.faqTitle} items={h.faq} /></div>
+  </section>
+
+  <FinalBand lang={lang} title={h.final.title} sub={h.final.sub} page="home" />
+</Base>
+
+<style>
+  .hero { padding-block: calc(82px + clamp(36px, 6vw, 72px)) clamp(70px, 9vw, 120px); }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(36px, 5vw, 64px); align-items: center; }
+  .copy .h1 { margin-top: 16px; }
+  .copy .lead { margin-top: 22px; }
+  .member-link { display: inline-block; margin-top: 22px; }
+  .visual { position: relative; padding: 0 6% 9% 0; }
+  .hero-phone { position: absolute; width: 27%; max-width: 190px; right: 0; bottom: 0; z-index: 2; }
+  .chip { position: absolute; z-index: 3; left: -2%; bottom: 4%; display: flex; gap: 12px; align-items: center; padding: 12px 16px; font-size: 14px; animation: float 6s ease-in-out infinite; }
+  .chip b { display: block; } .chip small { color: rgba(255, 255, 255, .7); font-size: 13px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #3DDC97; box-shadow: 0 0 0 6px rgba(61, 220, 151, .18); }
+  @keyframes float { 50% { transform: translateY(-8px); } }
+  @media (max-width: 900px) {
+    .hero-grid { grid-template-columns: 1fr; }
+    .hero-phone { width: 30%; right: 0; }
+    .chip { left: 0; }
+  }
+  @media (max-width: 600px) { .chip { display: none; } }
+  .replace { padding-top: clamp(20px, 3vw, 40px); background: linear-gradient(var(--night-950), #08102A); }
+  .head { margin-bottom: clamp(36px, 5vw, 56px); }
+  .head .lead { margin-top: 14px; }
+  .bento { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-top: 36px; }
+  .bento .card { display: flex; flex-direction: column; gap: 10px; color: inherit; text-decoration: none; }
+  .bento h3 { font-size: 19px; }
+  .bento p { color: var(--ink-2); font-size: 16px; }
+  .big { grid-column: span 2; grid-row: span 2; background: var(--night-900) !important; color: #fff !important; border-color: transparent !important; overflow: hidden; }
+  .big h3 { font-size: clamp(24px, 2.4vw, 32px); }
+  .big p { color: rgba(255, 255, 255, .78); }
+  .big .kicker { color: var(--teal-ink); }
+  .big-shot { margin-top: auto; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .14); }
+  @media (max-width: 1000px) { .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .bento { grid-template-columns: 1fr; } .big { grid-column: auto; grid-row: auto; } }
+  .trust { margin-top: 36px; }
+  .trust .card { display: flex; flex-direction: column; gap: 12px; }
+  .trust h3 { font-size: 20px; }
+  .trust p { color: var(--ink-2); }
+  .more { margin-top: 26px; }
+  .photo { margin: 0; }
+  .photo img { border-radius: var(--radius-hero); box-shadow: var(--shadow-blue); }
+  .photo figcaption { margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .body { margin-top: 16px; }
+  .steps-title { margin-top: 34px; font-size: 20px; }
+  .steps { list-style: none; padding: 0; margin: 18px 0 22px; display: grid; gap: 16px; }
+  .steps li { display: flex; gap: 16px; align-items: flex-start; }
+  .steps p { color: var(--ink-2); font-size: 16px; }
+  .corner { display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between; padding: clamp(26px, 4vw, 44px); }
+  .corner > div:first-child { flex: 1 1 420px; }
+  .corner .lead { margin-top: 12px; }
+  .corner .actions { align-items: center; }
+  .qr { flex: 0 0 auto; width: 200px; }
+  .narrow { max-width: 860px; }
+</style>

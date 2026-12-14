@@ -1,0 +1,66 @@
+---
+// A realistic laptop (generic, no brand): screen bezel with camera, browser
+// bar, glass reflection, hinge, silver base with the thumb notch and a floor
+// shadow. Everything is sized in cqw, so it looks the same at any width.
+// The slot is the page shown in the browser.
+interface Props { url?: string; class?: string; tilt?: boolean; fit?: 'cover' | 'width' }
+const { url = 'app.esamithi.com', class: cls, tilt = false, fit = 'width' } = Astro.props
+---
+<div class:list={['laptop', cls, { tilt }]} data-fit={fit}><div class="laptop-in">
+  <div class="lid">
+    <span class="cam" aria-hidden="true"></span>
+    <div class="screen">
+      <div class="chrome" aria-hidden="true">
+        <span class="dots"><i></i><i></i><i></i></span>
+        <span class="arrows"><svg viewBox="0 0 24 24"><path d="M14 7l-5 5 5 5" /></svg><svg viewBox="0 0 24 24"><path d="M10 7l5 5-5 5" /></svg></span>
+        <span class="addr"><svg viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="9" rx="2" /><path d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11" /></svg><span data-url>{url}</span></span>
+      </div>
+      <div class="view"><slot /></div>
+      <span class="glare" aria-hidden="true"></span>
+    </div>
+  </div>
+  <div class="hinge" aria-hidden="true"></div>
+  <div class="base" aria-hidden="true"><span class="notch"></span></div>
+</div></div>
+
+<style>
+  /* .laptop is the size container; everything sized in cqw lives inside it. */
+  .laptop { container-type: inline-size; width: 100%; }
+  .laptop-in { position: relative; padding-bottom: 3cqw; }
+  .laptop.tilt { transform: perspective(2600px) rotateY(-8deg) rotateX(3deg); transform-origin: 60% 60%; }
+  :global(html[data-motion='still']) .laptop.tilt { transform: none; }
+
+  .lid { position: relative; width: 84cqw; margin: 0 auto; padding: 1.5cqw 1.5cqw 1.9cqw; border-radius: 2.2cqw 2.2cqw .7cqw .7cqw;
+    background: linear-gradient(180deg, #101217, #07080b);
+    box-shadow: 0 0 0 .28cqw #8d939d, 0 0 0 .45cqw #3b4049, inset 0 0 0 .14cqw #2a2e36,
+      0 4cqw 9cqw -3cqw rgba(0, 0, 0, .7), 0 0 10cqw -3cqw rgba(43, 91, 255, .35); }
+  .cam { position: absolute; top: .52cqw; left: 50%; width: .55cqw; height: .55cqw; margin-left: -.275cqw; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #4a5a78 0 18%, #151b26 40%); box-shadow: 0 0 0 .1cqw #23272f; }
+
+  .screen { position: relative; aspect-ratio: 16 / 9; border-radius: .35cqw; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+  .chrome { flex: 0 0 auto; height: 2.5cqw; display: flex; align-items: center; gap: .9cqw; padding: 0 1.1cqw; background: #E9EDF2; border-bottom: .08cqw solid #D3D9E1; }
+  .dots { display: flex; gap: .45cqw; }
+  .dots i { width: .72cqw; height: .72cqw; border-radius: 50%; background: #FF5F57; }
+  .dots i:nth-child(2) { background: #FEBC2E; } .dots i:nth-child(3) { background: #28C840; }
+  .arrows { display: flex; gap: .2cqw; }
+  .arrows svg, .addr svg { width: 1.15cqw; height: 1.15cqw; fill: none; stroke: #7B8594; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .addr { flex: 0 1 40%; margin: 0 auto; height: 1.6cqw; border-radius: .5cqw; background: #fff; display: flex; align-items: center; justify-content: center; gap: .4cqw;
+    font: 500 max(6px, .95cqw)/1 var(--font-latin); color: #475569; white-space: nowrap; overflow: hidden; box-shadow: 0 .05cqw .15cqw rgba(15, 23, 42, .08); }
+  .addr svg { width: .95cqw; height: .95cqw; flex: 0 0 auto; }
+
+  /* Under a short screenshot, the office app's dark sidebar and light page carry on. */
+  .view { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: linear-gradient(90deg, #0F172A 0 18.06%, #F6F7FB 18.06%); }
+  .view > :global(img) { display: block; width: 100%; height: auto; }
+  [data-fit='cover'] .view > :global(img) { height: 100%; object-fit: cover; object-position: left top; }
+
+  .glare { position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(115deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, .05) 28%, transparent 46%); mix-blend-mode: screen; }
+
+  .hinge { width: 80cqw; height: .55cqw; margin: 0 auto; border-radius: 0 0 .4cqw .4cqw; background: linear-gradient(180deg, #2b2f37, #5b616c); }
+  .base { position: relative; width: 100cqw; height: 1.9cqw; border-radius: .3cqw .3cqw 2.6cqw 2.6cqw / .3cqw .3cqw 1.5cqw 1.5cqw;
+    background: linear-gradient(180deg, #F5F7FA 0%, #DDE1E7 30%, #B7BCC5 75%, #8F959F 100%); box-shadow: inset 0 .12cqw 0 #fff, inset 0 -.2cqw .3cqw rgba(0, 0, 0, .18); }
+  .notch { position: absolute; top: 0; left: 50%; width: 13cqw; height: .7cqw; transform: translateX(-50%); border-radius: 0 0 .9cqw .9cqw;
+    background: linear-gradient(180deg, #A4AAB4, #CBD0D7); }
+  .laptop-in::after { content: ''; position: absolute; left: 4cqw; right: 4cqw; bottom: .4cqw; height: 2.6cqw; border-radius: 50%; z-index: -1;
+    background: radial-gradient(closest-side, rgba(0, 0, 0, .55), transparent); filter: blur(.6cqw); }
+</style>

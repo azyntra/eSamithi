@@ -1,0 +1,51 @@
+name: Site
+
+# esamithi.com — the public website. Builds and checks every change; deploys
+# stay manual (deploy/prod/deploy-site.sh) and only after the owner says go.
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'deploy/prod/privacy/**', '.github/workflows/site.yml']
+  pull_request:
+    paths: ['site/**', 'deploy/prod/privacy/**', '.github/workflows/site.yml']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - run: npm ci
+
+      - name: Types and templates (Sinhala dictionary must match English)
+        run: npm run check
+
+      # The desktop feed is read at build time; when it can't be reached the
+      # committed src/data/releases.json is used instead.
+      - name: Build
+        run: npm run build
+
+      - name: Links, language twins, alt text, one h1 per page
+        run: npm run check:site
+
+      - name: Browser for the tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Every page in both languages, desktop and phone, with axe
+        run: npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: site/test-results
+          retention-days: 7

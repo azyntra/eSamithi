@@ -1,0 +1,10 @@
+---
+// A real QR code, drawn at build time as inline SVG (no script, no image request).
+import QRCode from 'qrcode'
+interface Props { text: string; label?: string }
+const { text, label } = Astro.props
+const svg = (await QRCode.toString(text, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#0F172A', light: '#FFFFFF' } }))
+  .replace('<svg ', label ? `<svg role="img" aria-label="${label.replace(/"/g, '&quot;')}" ` : '<svg aria-hidden="true" ')
+---
+<span class="qr-svg" set:html={svg} />
+<style>.qr-svg { display: block; width: 100%; } .qr-svg :global(svg) { display: block; width: 100%; height: auto; }</style>

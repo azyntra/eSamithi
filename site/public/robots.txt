@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /demo/thanks/
+Disallow: /demo/check/
+Disallow: /si/demo/thanks/
+Disallow: /si/demo/check/
+
+Sitemap: https://esamithi.com/sitemap-index.xml

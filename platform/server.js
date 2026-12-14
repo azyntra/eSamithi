@@ -16,11 +16,17 @@ const reportsRoutes = require('./routes/reports.routes');
 const serversRoutes = require('./routes/servers.routes');
 const broadcastsRoutes = require('./routes/broadcasts.routes');
 const opsRoutes = require('./routes/ops.routes');
+const enquiriesPublic = require('./routes/enquiries.public');
+const enquiriesRoutes = require('./routes/enquiries.routes');
+const enquiries = require('./lib/enquiries');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
 app.disable('x-powered-by');
+// The public enquiry route parses its own (small) bodies, so it sits before
+// the global 1 MB JSON parser.
+app.use('/pa/public/enquiries', enquiriesPublic);
 app.use(express.json({ limit: '1mb' }));
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -113,6 +119,7 @@ app.use('/pa/v1/broadcasts', broadcastsRoutes);
 app.use('/pa/v1/ops', opsRoutes);
 app.use('/pa/v1', impersonationRoutes);
 app.use('/pa/v1/audit', auditRoutes);
+app.use('/pa/v1/enquiries', enquiriesRoutes);
 app.get('/pa/v1/me', (req, res) => res.json(req.admin));
 
 app.use((err, _req, res, _next) => {
@@ -125,6 +132,12 @@ app.use((err, _req, res, _next) => {
     await initDb();
     console.log('✓ platform DB ready');
     startCollector();
+    // PDPA retention for website enquiries (§13): once a day.
+    const sweepEnquiries = () => enquiries.sweep()
+      .then((n) => { if (n) console.log(`✓ enquiries: ${n} past retention removed`); })
+      .catch((e) => console.error('[platform] enquiry sweep:', e.message));
+    sweepEnquiries();
+    setInterval(sweepEnquiries, 24 * 3600_000).unref();
     app.listen(PORT, '0.0.0.0', () => console.log(`✓ platform-api on :${PORT}`));
   } catch (err) {
     console.error('✗ platform-api failed to start:', err.message);

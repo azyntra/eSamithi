@@ -13,6 +13,7 @@ import Reports from './pages/Reports'
 import Broadcasts from './pages/Broadcasts'
 import Operations from './pages/Operations'
 import Sessions from './pages/Sessions'
+import Enquiries from './pages/Enquiries'
 import Audit from './pages/Audit'
 
 // Apply persisted theme before first paint
@@ -33,6 +34,7 @@ function Gate(): React.ReactElement {
         <Route path="reports" element={<Reports />} />
         <Route path="broadcasts" element={<Broadcasts />} />
         <Route path="operations" element={<Operations />} />
+        <Route path="enquiries" element={<Enquiries />} />
         <Route path="sessions" element={<Sessions />} />
         <Route path="audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />

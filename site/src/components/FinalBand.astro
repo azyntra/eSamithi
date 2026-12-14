@@ -1,0 +1,30 @@
+---
+// The closing call to action on every page (§5): demo + WhatsApp.
+import Aurora from './Aurora.astro'
+import { t, path, wa, type Lang } from '../i18n'
+interface Props { lang: Lang; title: string; sub: string; page: string }
+const { lang, title, sub, page } = Astro.props
+const d = t(lang)
+---
+<section class="section paper">
+  <div class="wrap">
+    <div class="band night grain">
+      <Aurora />
+      <div class="band-in">
+        <h2 class="h2">{title}</h2>
+        <p class="lead">{sub}</p>
+        <div class="actions">
+          <a class="btn btn-primary" href={path(lang, 'demo')} data-umami-event="cta_click" data-umami-event-which="demo" data-umami-event-page={page}>{d.cta.demo}</a>
+          <a class="btn btn-wa" href={wa(d.wa.message)} data-umami-event="cta_click" data-umami-event-which="whatsapp" data-umami-event-page={page}>{d.cta.whatsapp}</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .band { text-align: center; }
+  .band-in { position: relative; z-index: 2; }
+  .band .lead { margin: 16px auto 0; }
+  .band .actions { justify-content: center; }
+</style>

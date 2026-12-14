@@ -1,0 +1,56 @@
+---
+// Get started (§5.5): four steps, what to prepare, how Migration Mode protects figures.
+import Base from '../layouts/Base.astro'
+import PageHero from '../components/PageHero.astro'
+import FinalBand from '../components/FinalBand.astro'
+import { t, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const s = d.start
+const ld = [{
+  '@context': 'https://schema.org', '@type': 'HowTo', name: s.h1, inLanguage: lang === 'si' ? 'si-LK' : 'en-LK',
+  step: s.steps.map((x, i) => ({ '@type': 'HowToStep', position: i + 1, name: x.title, text: x.body }))
+}]
+---
+<Base lang={lang} slug="get-started" title={d.meta.start.title} desc={d.meta.start.desc} jsonld={ld}>
+  <PageHero kicker={s.kicker} title={s.h1} sub={s.sub} />
+  <section class="section white">
+    <div class="wrap">
+      <ol class="road">
+        {s.steps.map((x, i) => (
+          <li><span class="num">{i + 1}</span><h2>{x.title}</h2><p>{x.body}</p></li>
+        ))}
+      </ol>
+    </div>
+  </section>
+  <section class="section paper">
+    <div class="wrap split top">
+      <div class="card">
+        <h2 class="h2 sm">{s.prepTitle}</h2>
+        <ul class="ticks">{s.prep.map((x) => <li>{x}</li>)}</ul>
+      </div>
+      <div>
+        <h2 class="h2 sm">{s.migTitle}</h2>
+        <p class="lead">{s.migBody}</p>
+      </div>
+    </div>
+  </section>
+  <FinalBand lang={lang} title={s.finalTitle} sub={s.finalSub} page="get-started" />
+</Base>
+
+<style>
+  .road { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; counter-reset: s; position: relative; }
+  .road::before { content: ''; position: absolute; left: 20px; right: 20px; top: 20px; height: 2px; background: linear-gradient(90deg, var(--brand-blue), var(--brand-teal)); opacity: .35; }
+  .road li { position: relative; }
+  .road h2 { font-size: 20px; margin-top: 18px; }
+  .road p { color: var(--ink-2); margin-top: 8px; font-size: 16px; }
+  @media (max-width: 900px) { .road { grid-template-columns: 1fr 1fr; } .road::before { display: none; } }
+  @media (max-width: 560px) { .road { grid-template-columns: 1fr; } }
+  .top { align-items: flex-start; }
+  .sm { font-size: clamp(26px, 2.6vw, 34px); margin-top: 0; }
+  .split .lead { margin-top: 16px; }
+  .ticks { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 12px; }
+  .ticks li { padding-left: 32px; position: relative; color: var(--ink-2); }
+  .ticks li::before { content: '✓'; position: absolute; left: 0; top: 2px; width: 22px; height: 22px; border-radius: 50%; background: var(--grad-brand); color: #fff; font-size: 12px; font-weight: 800; display: grid; place-items: center; }
+</style>

@@ -1,0 +1,45 @@
+---
+// About (§5.10): why eSamithi exists, and who builds it.
+import { Image } from 'astro:assets'
+import Base from '../layouts/Base.astro'
+import PageHero from '../components/PageHero.astro'
+import FinalBand from '../components/FinalBand.astro'
+import people from '../assets/photos/members.jpg'
+import { t, LINKS, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const a = d.about
+---
+<Base lang={lang} slug="about" title={d.meta.about.title} desc={d.meta.about.desc}>
+  <PageHero kicker={a.kicker} title={a.h1} />
+  <section class="section white">
+    <div class="wrap split top">
+      <div class="story">{a.paras.map((p) => <p>{p}</p>)}</div>
+      <figure class="photo">
+        <Image src={people} alt={d.home.people.alt} widths={[480, 800]} sizes="(max-width: 900px) 92vw, 520px" loading="lazy" />
+        <figcaption>{d.home.people.caption}</figcaption>
+      </figure>
+    </div>
+  </section>
+  <section class="section paper">
+    <div class="wrap narrow">
+      <h2 class="h2">{a.teamTitle}</h2>
+      <p class="lead">{a.teamBody}</p>
+      <p class="link"><a class="link-arrow" href={LINKS.azyntra}>{a.azyntra}</a></p>
+    </div>
+  </section>
+  <FinalBand lang={lang} title={d.home.final.title} sub={d.home.final.sub} page="about" />
+</Base>
+
+<style>
+  .top { align-items: flex-start; }
+  .story { display: grid; gap: 20px; font-size: clamp(18px, 1.5vw, 20px); color: var(--ink-2); }
+  .story p:first-child { color: var(--ink); font-weight: 600; }
+  .photo { margin: 0; }
+  .photo img { border-radius: var(--radius-hero); box-shadow: var(--shadow-blue); }
+  .photo figcaption { margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .narrow { max-width: 860px; }
+  .narrow .lead { margin-top: 14px; max-width: none; }
+  .link { margin-top: 20px; }
+</style>

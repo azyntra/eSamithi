@@ -1,0 +1,49 @@
+---
+// Every page in both languages from one route table: /<slug>/ in English,
+// /si/<slug>/ in Sinhala (§4.1). The views take `lang` and do the rest.
+import type { GetStaticPaths } from 'astro'
+import Home from '../views/Home.astro'
+import Office from '../views/Office.astro'
+import Members from '../views/Members.astro'
+import Security from '../views/Security.astro'
+import Start from '../views/Start.astro'
+import Demo from '../views/Demo.astro'
+import DemoResult from '../views/DemoResult.astro'
+import Download from '../views/Download.astro'
+import About from '../views/About.astro'
+import Contact from '../views/Contact.astro'
+import Legal from '../views/Legal.astro'
+import NotFound from '../views/NotFound.astro'
+import { LANGS, type Lang } from '../i18n'
+import { SLUGS, type Slug } from '../lib/routes'
+
+
+export const getStaticPaths = (() => {
+  const out: { params: { route: string | undefined }; props: { lang: Lang; slug: Slug | '404' } }[] = []
+  for (const lang of LANGS) {
+    for (const slug of SLUGS) {
+      const route = [lang === 'si' ? 'si' : '', slug].filter(Boolean).join('/') || undefined
+      out.push({ params: { route }, props: { lang, slug } })
+    }
+  }
+  // English 404 is src/pages/404.astro; the Sinhala one lives at /si/404/ for nginx.
+  out.push({ params: { route: 'si/404' }, props: { lang: 'si', slug: '404' } })
+  return out
+}) satisfies GetStaticPaths
+
+const { lang, slug } = Astro.props
+---
+{slug === '' && <Home lang={lang} />}
+{slug === 'office' && <Office lang={lang} />}
+{slug === 'members-app' && <Members lang={lang} />}
+{slug === 'security' && <Security lang={lang} />}
+{slug === 'get-started' && <Start lang={lang} />}
+{slug === 'demo' && <Demo lang={lang} />}
+{slug === 'demo/thanks' && <DemoResult lang={lang} kind="thanks" />}
+{slug === 'demo/check' && <DemoResult lang={lang} kind="check" />}
+{slug === 'download' && <Download lang={lang} />}
+{slug === 'about' && <About lang={lang} />}
+{slug === 'contact' && <Contact lang={lang} />}
+{slug === 'privacy' && <Legal lang={lang} doc="privacy" />}
+{slug === 'child-safety' && <Legal lang={lang} doc="child-safety" />}
+{slug === '404' && <NotFound lang={lang} />}

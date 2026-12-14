@@ -1,0 +1,17 @@
+---
+// Questions as native <details> (no JavaScript), plus FAQPage data (§13).
+interface Props { title?: string; items: { q: string; a: string }[]; tone?: 'paper' | 'night' }
+const { title, items } = Astro.props
+---
+<div class="faq">
+  {title && <h2 class="h2">{title}</h2>}
+  <div class="list">
+    {items.map((x) => (
+      <details class="qa"><summary>{x.q}</summary><div><p>{x.a}</p></div></details>
+    ))}
+  </div>
+</div>
+
+<style>
+  .list { display: grid; gap: 12px; margin-top: 28px; }
+</style>

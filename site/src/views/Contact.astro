@@ -1,0 +1,42 @@
+---
+// Contact (§5.11): WhatsApp first, phone, then the demo form for a call back.
+import Base from '../layouts/Base.astro'
+import PageHero from '../components/PageHero.astro'
+import { t, path, wa, LINKS, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const c = d.contact
+---
+<Base lang={lang} slug="contact" title={d.meta.contact.title} desc={d.meta.contact.desc}>
+  <PageHero kicker={c.kicker} title={c.h1} sub={c.sub} />
+  <section class="section paper">
+    <div class="wrap ways">
+      <article class="card lift">
+        <span class="icon-chip" aria-hidden="true">WA</span>
+        <h2>{c.waTitle}</h2><p>{c.waBody}</p>
+        <a class="btn btn-wa" href={wa(d.wa.message)} data-umami-event="cta_click" data-umami-event-which="whatsapp" data-umami-event-page="contact">{d.cta.whatsapp}</a>
+      </article>
+      <article class="card lift">
+        <span class="icon-chip" aria-hidden="true">☎</span>
+        <h2>{c.phoneTitle}</h2><p>{c.phoneBody}</p>
+        <a class="btn btn-light" href={`tel:${LINKS.phoneTel}`}>{LINKS.phoneDisplay}</a>
+      </article>
+      <article class="card lift">
+        <span class="icon-chip" aria-hidden="true">✓</span>
+        <h2>{c.formTitle}</h2><p>{c.formBody}</p>
+        <a class="btn btn-primary" href={path(lang, 'demo')}>{d.cta.demo}</a>
+      </article>
+    </div>
+    <div class="wrap"><p class="members card">{c.membersNote}</p></div>
+  </section>
+</Base>
+
+<style>
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px; }
+  .ways .card { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .ways h2 { font-size: 22px; }
+  .ways p { color: var(--ink-2); }
+  .ways .btn { margin-top: auto; }
+  .members { margin-top: 18px; color: var(--ink-2); border-left: 4px solid var(--brand-teal); }
+</style>

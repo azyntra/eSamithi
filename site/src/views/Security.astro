@@ -1,0 +1,49 @@
+---
+// Security and privacy (§5.4): plain points, each with "More detail".
+import Base from '../layouts/Base.astro'
+import PageHero from '../components/PageHero.astro'
+import FinalBand from '../components/FinalBand.astro'
+import { t, path, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const s = d.security
+---
+<Base lang={lang} slug="security" title={d.meta.security.title} desc={d.meta.security.desc}>
+  <PageHero kicker={s.kicker} title={s.h1} sub={s.sub} />
+  <section class="section white">
+    <div class="wrap pts">
+      {s.points.map((p, i) => (
+        <article class="card">
+          <span class="num">{i + 1}</span>
+          <div>
+            <h2>{p.title}</h2>
+            <p>{p.body}</p>
+            <details class="more"><summary>{s.more}</summary><p>{p.detail}</p></details>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+  <section class="section paper">
+    <div class="wrap narrow">
+      <h2 class="h2">{s.pdpaTitle}</h2>
+      <p class="lead">{s.pdpaBody}</p>
+      <p class="link"><a class="link-arrow" href={path(lang, 'privacy')}>{s.privacyLink}</a></p>
+    </div>
+  </section>
+  <FinalBand lang={lang} title={d.home.final.title} sub={d.home.final.sub} page="security" />
+</Base>
+
+<style>
+  .pts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 18px; }
+  .pts .card { display: flex; gap: 18px; align-items: flex-start; }
+  .pts h2 { font-size: 21px; }
+  .pts p { color: var(--ink-2); margin-top: 8px; }
+  .more { margin-top: 12px; }
+  .more summary { cursor: pointer; font-weight: 600; color: var(--brand-blue); min-height: 32px; }
+  .more p { font-size: 15px; }
+  .narrow { max-width: 860px; }
+  .narrow .lead { margin-top: 14px; max-width: none; }
+  .link { margin-top: 20px; }
+</style>

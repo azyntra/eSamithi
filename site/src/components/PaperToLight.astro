@@ -1,0 +1,133 @@
+---
+// X1 (§5.1 H2, §8.1): five paper books turn into their eSamithi screens.
+// Each book is a real button (Enter/Space flips it); screen readers hear a
+// before → after pair. Full tier adds a light-particle burst on each flip;
+// Still tier shows both sides side by side with no movement.
+import { Image } from 'astro:assets'
+import members from '../assets/screens/members.jpg'
+import money from '../assets/app/money.jpg'
+import loans from '../assets/screens/loans.jpg'
+import dash from '../assets/screens/dashboard.jpg'
+import att from '../assets/screens/attendance.jpg'
+import { t, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const r = t(lang).home.replace
+const imgs = [
+  { src: members, pos: '60% 18%' }, { src: money, pos: '50% 30%' }, { src: loans, pos: '55% 30%' },
+  { src: dash, pos: '62% 30%' }, { src: att, pos: '60% 25%' }
+]
+---
+<div class="ptl" data-ptl>
+  <div class="ptl-head">
+    <div>
+      <div class="kicker">{r.kicker}</div>
+      <h2 class="h2">{r.title}</h2>
+      <p class="hint">{r.hint}</p>
+    </div>
+    <button type="button" class="btn btn-glass" data-all data-all-label={r.all} data-back-label={r.back}>{r.all}</button>
+  </div>
+  <ul class="books" role="list">
+    {r.books.map((b, i) => (
+      <li>
+        <button type="button" class="book" aria-pressed="false" aria-label={`${b.before} → ${b.after}`}>
+          <span class="flip">
+            <span class="face front" aria-hidden="true">
+              <span class="meta"><span>0{i + 1}</span><span>{r.paper}</span></span>
+              <span class="tab"></span>
+              <span class="name">{b.before}</span>
+              <span class="tap">{r.tap}
+                <svg width="16" height="16" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+            </span>
+            <span class="face back" aria-hidden="true">
+              <Image src={imgs[i].src} alt="" widths={[360, 540]} sizes="(max-width: 700px) 90vw, 240px" style={`object-position:${imgs[i].pos}`} loading="lazy" />
+              <span class="after"><small>eSamithi</small>{b.after}</span>
+            </span>
+          </span>
+        </button>
+      </li>
+    ))}
+  </ul>
+  <canvas class="sparks" aria-hidden="true" data-sparks></canvas>
+</div>
+
+<style>
+  .ptl { position: relative; }
+  .ptl-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 20px; }
+  .hint { margin-top: 12px; color: rgba(255, 255, 255, .7); }
+  .books { list-style: none; margin: 36px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 18px; }
+  .book { position: relative; display: block; width: 100%; height: 320px; border: 0; padding: 0; background: none; perspective: 1200px; cursor: pointer; text-align: left; border-radius: 20px; }
+  .flip { position: absolute; inset: 0; transition: transform .8s var(--ease); transform-style: preserve-3d; }
+  .book[aria-pressed='true'] .flip { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; }
+  .front { background-color: #FBF6EA; background-image: repeating-linear-gradient(transparent 0 25px, #D6E0F0 25px 26px); border: 1px solid #E8DFC9; padding: 22px; color: #2E2A22; box-shadow: 0 20px 40px -20px rgba(0, 0, 0, .6); }
+  .meta { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #6F6350; }
+  .tab { margin-top: 40px; width: 52px; height: 6px; background: #C0392B; opacity: .55; border-radius: 2px; }
+  .name { margin-top: 14px; font-size: 24px; line-height: 1.3; font-weight: 700; }
+  .tap { margin-top: auto; font-size: 14px; color: #6F6350; display: flex; align-items: center; gap: 6px; }
+  .back { transform: rotateY(180deg); background: linear-gradient(160deg, rgba(43, 91, 255, .28), rgba(0, 205, 184, .16)); border: 1px solid rgba(143, 233, 221, .35); box-shadow: 0 0 60px -12px rgba(0, 205, 184, .55); color: #fff; }
+  .back :global(img) { height: 168px; width: 100%; object-fit: cover; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+  .after { padding: 16px 18px; font-size: 17px; line-height: 1.4; font-weight: 600; }
+  .after small { display: block; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--teal-ink); margin-bottom: 6px; }
+  .sparks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  /* Still tier: both sides at once, no rotation. */
+  :global(html[data-motion='still']) .book { height: auto; perspective: none; }
+  :global(html[data-motion='still']) .flip { position: static; transform: none !important; display: grid; gap: 10px; }
+  :global(html[data-motion='still']) .face { position: relative; transform: none; min-height: 150px; }
+  :global(html[data-motion='still']) .front .tab, :global(html[data-motion='still']) .tap, :global(html[data-motion='still']) [data-all] { display: none; }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-ptl]').forEach((root) => {
+    const books = Array.from(root.querySelectorAll<HTMLButtonElement>('.book'))
+    const all = root.querySelector<HTMLButtonElement>('[data-all]')!
+    const canvas = root.querySelector<HTMLCanvasElement>('[data-sparks]')!
+    const ctx = canvas.getContext('2d')
+    type P = { x: number; y: number; vx: number; vy: number; life: number; hue: number }
+    let parts: P[] = []
+    let raf = 0
+    const tick = () => {
+      if (!ctx) return
+      const r = root.getBoundingClientRect(); const dpr = Math.min(2, devicePixelRatio || 1)
+      if (canvas.width !== Math.round(r.width * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr) }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height)
+      ctx.globalCompositeOperation = 'lighter'
+      parts = parts.filter((p) => (p.life -= 0.018) > 0)
+      for (const p of parts) {
+        p.x += p.vx; p.y += p.vy; p.vy -= 0.02; p.vx *= 0.985
+        ctx.fillStyle = `hsla(${p.hue}, 95%, 65%, ${p.life})`
+        ctx.beginPath(); ctx.arc(p.x, p.y, 1.6 + p.life * 1.6, 0, Math.PI * 2); ctx.fill()
+      }
+      raf = parts.length ? requestAnimationFrame(tick) : 0
+    }
+    const burst = (btn: HTMLElement) => {
+      if (document.documentElement.dataset.motion !== 'full' || !ctx) return
+      const r = root.getBoundingClientRect(), b = btn.getBoundingClientRect()
+      for (let i = 0; i < 70 && parts.length < 400; i++) {
+        parts.push({ x: b.left - r.left + Math.random() * b.width, y: b.top - r.top + Math.random() * b.height,
+          vx: (Math.random() - 0.5) * 2.2, vy: -Math.random() * 1.8, life: 0.6 + Math.random() * 0.4, hue: 170 + Math.random() * 60 })
+      }
+      if (!raf) raf = requestAnimationFrame(tick)
+    }
+    const syncAll = () => { const on = books.every((b) => b.getAttribute('aria-pressed') === 'true'); all.textContent = on ? all.dataset.backLabel! : all.dataset.allLabel! }
+    books.forEach((b) => b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') !== 'true'
+      b.setAttribute('aria-pressed', String(on)); if (on) burst(b); syncAll()
+    }))
+    all.addEventListener('click', () => {
+      const on = !books.every((b) => b.getAttribute('aria-pressed') === 'true')
+      books.forEach((b, i) => setTimeout(() => { b.setAttribute('aria-pressed', String(on)); if (on) burst(b) }, i * 110))
+      setTimeout(syncAll, books.length * 110)
+    })
+    // On a wide screen, the books turn by themselves the first time they scroll into view.
+    if (document.documentElement.dataset.motion === 'full' && matchMedia('(min-width: 900px)').matches) {
+      const io = new IntersectionObserver(([e]) => {
+        if (!e.isIntersecting) return
+        io.disconnect()
+        books.forEach((b, i) => setTimeout(() => { if (b.getAttribute('aria-pressed') !== 'true') { b.setAttribute('aria-pressed', 'true'); burst(b) } }, 700 + i * 260))
+        setTimeout(syncAll, 700 + books.length * 260)
+      }, { threshold: 0.55 })
+      io.observe(root.querySelector('.books')!)
+    }
+  })
+</script>

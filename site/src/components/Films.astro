@@ -1,0 +1,86 @@
+---
+// H5 (§5.1): the two films. Nothing loads until a film is played; phones get
+// the 9:16 cut, wide screens the 16:9 one. Transcript + music credit under each.
+import { Image } from 'astro:assets'
+import officeWide from '../assets/posters/office-16x9.jpg'
+import memberWide from '../assets/posters/member-16x9.jpg'
+import { t, type Lang } from '../i18n'
+interface Props { lang: Lang; only?: 'office' | 'member' }
+const { lang, only } = Astro.props
+const f = t(lang).film
+// v: bump when a film file is replaced, so browsers holding the old one
+// (/media/ is cached for 30 days) fetch the new cut.
+const films = [
+  { key: 'office', v: '1', poster: officeWide, credit: f.credit, ...f.office },
+  // The member film's new cut (Dec 2026) uses other music: no credit line.
+  { key: 'member', v: '2', poster: memberWide, credit: '', ...f.member }
+].filter((x) => !only || x.key === only)
+---
+<div class="films" data-films>
+  {films.map((film) => (
+    <figure class="film">
+      <button type="button" class="poster" data-film={film.key} data-v={film.v} data-umami-event="video_play" data-umami-event-film={film.key}>
+        <Image src={film.poster} alt="" widths={[480, 720, 1080]} sizes="(max-width: 900px) 92vw, 600px" loading="lazy" />
+        <span class="play" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="#fff"/></svg></span>
+        <span class="sr-only">{f.watch}: {film.title} ({film.len})</span>
+      </button>
+      <figcaption>
+        <span><strong>{film.title}</strong> · {film.len}</span>
+        <span class="note">{f.musicOnly}</span>
+        <details class="tx">
+          <summary>{f.transcript}</summary>
+          <ol>{film.lines.map((l) => <li>{l}</li>)}</ol>
+        </details>
+        {film.credit && <span class="credit">{film.credit}</span>}
+      </figcaption>
+    </figure>
+  ))}
+  <dialog class="player" aria-label={f.watch} data-player>
+    <button type="button" class="x" aria-label={f.close} data-close>
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <video controls playsinline preload="none" data-video></video>
+  </dialog>
+</div>
+
+<style>
+  .films { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 26px; margin-top: 40px; }
+  .film { margin: 0; }
+  .poster { position: relative; display: block; width: 100%; padding: 0; border: 1px solid rgba(255, 255, 255, .14); border-radius: 20px; overflow: hidden; cursor: pointer; background: #000; }
+  .poster :global(img) { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; transition: transform .6s var(--ease), opacity .3s; }
+  .poster:hover :global(img) { transform: scale(1.03); opacity: .9; }
+  .play { position: absolute; left: 50%; top: 50%; width: 78px; height: 78px; margin: -39px 0 0 -39px; border-radius: 50%; background: var(--grad-brand); display: grid; place-items: center;
+    box-shadow: 0 0 0 10px rgba(255, 255, 255, .12), 0 20px 40px -10px rgba(0, 0, 0, .6); }
+  figcaption { margin-top: 14px; display: grid; gap: 6px; font-size: 16px; }
+  .note, .credit { font-size: 13px; color: rgba(255, 255, 255, .62); }
+  .tx summary { cursor: pointer; color: var(--teal-ink); font-weight: 600; font-size: 15px; min-height: 32px; }
+  .tx ol { margin: 8px 0 4px; padding-left: 22px; color: rgba(255, 255, 255, .8); font-size: 15px; }
+  .player { width: min(96vw, 1200px); max-height: 92vh; padding: 0; border: 0; border-radius: 18px; background: #000; overflow: visible; }
+  .player::backdrop { background: rgba(3, 6, 15, .86); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .player video { display: block; width: 100%; max-height: 92vh; border-radius: 18px; background: #000; }
+  .player.tall { width: min(92vw, calc(88vh * 9 / 16)); }
+  .x { position: absolute; top: -54px; right: 0; width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .1); color: #fff; cursor: pointer; display: grid; place-items: center; }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-films]').forEach((root) => {
+    const dlg = root.querySelector<HTMLDialogElement>('[data-player]')!
+    const video = root.querySelector<HTMLVideoElement>('[data-video]')!
+    let opener: HTMLElement | null = null
+    root.querySelectorAll<HTMLButtonElement>('[data-film]').forEach((btn) => btn.addEventListener('click', () => {
+      opener = btn
+      const tall = window.innerHeight > window.innerWidth
+      dlg.classList.toggle('tall', tall)
+      const name = `${btn.dataset.film}-${tall ? '9x16' : '16x9'}`
+      video.src = `/media/${name}.mp4?v=${btn.dataset.v}`
+      video.poster = ''
+      dlg.showModal()
+      video.play().catch(() => {})
+    }))
+    const close = () => { video.pause(); video.removeAttribute('src'); video.load(); dlg.close() }
+    root.querySelector('[data-close]')!.addEventListener('click', close)
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) close() })
+    dlg.addEventListener('close', () => { video.pause(); opener?.focus() })
+    video.addEventListener('ended', () => { (window as any).umami?.track?.('video_complete', { film: opener?.dataset.film }) })
+  })
+</script>

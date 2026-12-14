@@ -1,0 +1,83 @@
+---
+// X3 (§5.1 H3, §8.3): press the button on the "office" and a notification
+// lands on the member's phone. Repeatable; announced politely to screen readers.
+import { Image } from 'astro:assets'
+import members from '../assets/screens/members.jpg'
+import home from '../assets/app/home.jpg'
+import homeSi from '../assets/app/home-si.jpg'
+import Laptop from './devices/Laptop.astro'
+import Phone from './devices/Phone.astro'
+import PhoneScreen from './devices/PhoneScreen.astro'
+import { t, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const x = t(lang).home.two
+---
+<div class="ll" data-ll>
+  <div class="office">
+    <Laptop url="app.esamithi.com/members">
+      <Image src={members} alt={x.officeAlt} widths={[640, 960, 1440]} sizes="(max-width: 900px) 92vw, 720px" loading="lazy" />
+    </Laptop>
+    <div class="office-foot">
+      <div><strong>{x.office}</strong><span>{x.officeWho}</span></div>
+      <button type="button" class="btn btn-primary" data-pay data-again={x.again}>
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <span data-pay-label>{x.pay}</span>
+      </button>
+    </div>
+  </div>
+  <svg class="wire" viewBox="0 0 120 80" aria-hidden="true">
+    <path d="M4 60 C 40 0, 80 0, 116 40" fill="none" stroke="#CBD5E1" stroke-width="2" stroke-dasharray="4 6" />
+    <path class="pulse" d="M4 60 C 40 0, 80 0, 116 40" fill="none" stroke="#00CDB8" stroke-width="3" stroke-linecap="round" pathLength="100" />
+  </svg>
+  <div class="member">
+    <Phone>
+      <PhoneScreen src={lang === 'si' ? homeSi : home} alt={x.phoneAlt} light sizes="260px" widths={[280, 560]} />
+      <div class="notif" role="status" aria-live="polite" data-notif hidden>
+        <span class="n-icon" aria-hidden="true">eS</span>
+        <span><strong>{x.notifTitle}</strong>{x.notifBody}</span>
+      </div>
+    </Phone>
+    <div class="member-foot"><strong>{x.members}</strong><span>{x.membersWho}</span></div>
+  </div>
+</div>
+
+<style>
+  .ll { margin-top: 56px; display: flex; flex-wrap: wrap; gap: 40px; align-items: center; justify-content: center; }
+  .office { flex: 1 1 520px; max-width: 720px; min-width: 0; }
+  .office-foot { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .office-foot > div, .member-foot { display: grid; }
+  .office-foot strong, .member-foot strong { font-size: 18px; }
+  .office-foot > div > span, .member-foot > span { color: rgba(255, 255, 255, .68); font-size: 15px; }
+  .office-foot .btn { margin-left: auto; }
+  .wire { width: 120px; flex: 0 0 auto; }
+  .pulse { stroke-dasharray: 100; stroke-dashoffset: 100; }
+  .ll.sent .pulse { animation: run 1s var(--ease) forwards; }
+  @keyframes run { to { stroke-dashoffset: 0; } }
+  .member { flex: 0 0 270px; max-width: 270px; }
+  .member-foot { margin-top: 18px; text-align: center; }
+  .notif { position: absolute; z-index: 5; left: 4cqw; right: 4cqw; top: 13cqw; display: flex; gap: 10px; padding: 12px; border-radius: 18px; background: rgba(255, 255, 255, .95);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 18px 40px -12px rgba(15, 23, 42, .5); font-size: 13px; line-height: 1.35; color: var(--ink); }
+  .notif[hidden] { display: none; }
+  .notif strong { display: block; }
+  .notif.in { animation: drop .55s var(--ease); }
+  @keyframes drop { from { transform: translateY(-30px) scale(.96); opacity: 0; } }
+  .n-icon { flex: 0 0 34px; height: 34px; border-radius: 9px; background: var(--grad-brand); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 12px; }
+  @media (max-width: 900px) { .wire { display: none; } }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-ll]').forEach((root) => {
+    const btn = root.querySelector<HTMLButtonElement>('[data-pay]')!
+    const label = root.querySelector<HTMLElement>('[data-pay-label]')!
+    const notif = root.querySelector<HTMLElement>('[data-notif]')!
+    btn.addEventListener('click', () => {
+      root.classList.remove('sent'); notif.classList.remove('in'); notif.hidden = true
+      void root.offsetWidth // restart the animations
+      root.classList.add('sent')
+      const delay = document.documentElement.dataset.motion === 'still' ? 0 : 650
+      setTimeout(() => { notif.hidden = false; notif.classList.add('in') }, delay)
+      label.textContent = btn.dataset.again!
+    })
+  })
+</script>

@@ -1,0 +1,122 @@
+# esamithi.com — the public website (docs/ESAMITHI-WEBSITE-REQUIREMENTS.md).
+#
+# Enabled by deploy-site.sh (ENABLE_VHOST=1) once enable-site-tls.sh has issued
+# the certificate; kept .disabled in the repo because nginx refuses to start
+# when a referenced certificate is missing.
+#
+# Static files: /var/www/certbot/site/current (a symlink into releases/, the
+# same pattern as app.esamithi.com, so publishing needs no compose change).
+# Films: /var/www/certbot/site/media, uploaded once, shared by every release.
+# Desktop installers: /srv/updates, the electron-updater feed (already mounted).
+
+# /app — one link to print on posters and QR codes: Android → Google Play,
+# iPhone → the member web app, anything else → the member app page.
+map $http_user_agent $esamithi_app_link {
+    default                    /members-app/;
+    ~*android                  https://play.google.com/store/apps/details?id=lk.esamithi.member;
+    "~*iphone|ipad|ipod"       https://m.esamithi.com/;
+}
+
+server {
+    listen 80;
+    server_name esamithi.com www.esamithi.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://esamithi.com$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name www.esamithi.com;
+    ssl_certificate     /etc/letsencrypt/live/esamithi.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/esamithi.com/privkey.pem;
+    return 301 https://esamithi.com$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name esamithi.com;
+
+    ssl_certificate     /etc/letsencrypt/live/esamithi.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/esamithi.com/privkey.pem;
+
+    resolver 127.0.0.11 valid=30s ipv6=off;
+
+    root /var/www/certbot/site/current;
+    index index.html;
+    absolute_redirect off;          # directory redirects stay on https://esamithi.com
+    client_max_body_size 16k;       # the only POST is the demo form
+
+    gzip on;
+    gzip_vary on;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_types text/css application/javascript text/javascript application/json image/svg+xml text/plain application/xml;
+
+    include /etc/nginx/conf.d/site-headers.inc;
+
+    # The demo form → the control plane's public enquiry endpoint. The client
+    # address is overwritten, never appended, so a visitor can't pick their own
+    # rate-limit bucket; the platform reads the first X-Forwarded-For entry.
+    location = /api/enquiries { return 308 /api/enquiries/; }   # 308 keeps the POST
+    location = /api/enquiries/ {
+        limit_except POST { deny all; }
+        # A variable makes nginx resolve at request time (Docker's resolver), so
+        # a DNS hiccup can never stop nginx from starting or reloading.
+        set $enquiries_upstream https://console.esamithi.com/pa/public/enquiries;
+        proxy_pass $enquiries_upstream;
+        proxy_ssl_server_name on;
+        proxy_set_header Host console.esamithi.com;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 20s;
+    }
+    location /api/ { return 404; }
+
+    # Desktop installers, straight from the update feed (/download/ links here).
+    location /downloads/ {
+        alias /srv/updates/;
+        autoindex off;
+        include /etc/nginx/conf.d/site-headers.inc;
+        add_header Cache-Control "public, max-age=3600";
+    }
+
+    # Films and posters: large, rarely changed, fetched only when played.
+    location /media/ {
+        root /var/www/certbot/site;
+        include /etc/nginx/conf.d/site-headers.inc;
+        add_header Cache-Control "public, max-age=2592000";
+        try_files $uri =404;
+    }
+
+    # Hashed filenames (images, CSS, JS, fonts): cache forever.
+    location /_astro/ {
+        include /etc/nginx/conf.d/site-headers.inc;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # Short links for posters, leaflets and WhatsApp.
+    location = /app    { return 302 $esamithi_app_link; }
+    location = /iphone { return 302 https://m.esamithi.com/; }
+    location = /wa     { return 302 https://wa.me/94773492658; }
+
+    # Old api.esamithi.com addresses, in case anyone types them here.
+    location = /privacy-policy { return 301 /privacy/; }
+
+    location /si/ {
+        error_page 404 /si/404/index.html;
+        try_files $uri $uri/ =404;
+        include /etc/nginx/conf.d/site-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location / {
+        error_page 404 /404.html;
+        try_files $uri $uri/ =404;
+        include /etc/nginx/conf.d/site-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+}

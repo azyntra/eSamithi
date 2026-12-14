@@ -1,0 +1,31 @@
+{
+  "name": "esamithi-site",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "esamithi.com — the public website (docs/ESAMITHI-WEBSITE-REQUIREMENTS.md)",
+  "scripts": {
+    "dev": "astro dev --port 4321",
+    "build": "astro build",
+    "preview": "astro preview --port 4321",
+    "check": "astro check",
+    "media": "node scripts/copy-media.mjs",
+    "check:site": "node scripts/check-site.mjs",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.7",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource/noto-sans-sinhala": "^5.3.1",
+    "astro": "^7.4.14",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
+    "@types/qrcode": "^1.5.6",
+    "qrcode": "^1.5.4",
+    "typescript": "^6.0.3"
+  }
+}

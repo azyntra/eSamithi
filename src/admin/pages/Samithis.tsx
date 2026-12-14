@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { LogIn, Ban, CircleCheck, RefreshCcw, ChevronRight, Plus, Building2, PartyPopper, Pencil } from 'lucide-react'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -25,7 +25,12 @@ export default function Samithis(): React.ReactElement {
   const { confirm, node } = useConfirm()
   const [rows, setRows] = useState<Row[] | null>(null)
   const [busy, setBusy] = useState('')
-  const [onboardOpen, setOnboardOpen] = useState(false)
+  // "Create society from this enquiry" (Enquiries page) arrives here with
+  // ?onboard=1&name=…&enquiry=<id>: open the wizard pre-filled, and mark the
+  // enquiry as a customer once the samithi exists (website spec §10.3).
+  const [params, setParams] = useSearchParams()
+  const fromEnquiry = params.get('onboard') === '1' ? { name: params.get('name') || '', id: params.get('enquiry') } : null
+  const [onboardOpen, setOnboardOpen] = useState(Boolean(fromEnquiry))
   const [renaming, setRenaming] = useState<Row | null>(null)
   const [result, setResult] = useState<OnboardResult | null>(null)
   const canWrite = admin?.role === 'superadmin'
@@ -107,8 +112,16 @@ export default function Samithis(): React.ReactElement {
 
       {onboardOpen && (
         <OnboardModal
-          onClose={() => setOnboardOpen(false)}
-          onDone={(r) => { setOnboardOpen(false); setResult(r); load() }}
+          initialName={fromEnquiry?.name}
+          onClose={() => { setOnboardOpen(false); if (fromEnquiry) setParams({}) }}
+          onDone={(r) => {
+            setOnboardOpen(false); setResult(r); load()
+            if (fromEnquiry?.id) {
+              api(`/enquiries/${fromEnquiry.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'society_created', samithi_slug: r.slug }) })
+                .catch((e) => toast('error', `Samithi created, but the enquiry was not updated: ${(e as Error).message}`))
+              setParams({})
+            }
+          }}
           onError={(m) => toast('error', m)}
           existingSlugs={rows?.map((r) => r.slug) || []}
         />
@@ -209,10 +222,10 @@ function RenameModal({ samithi, onClose, onDone, onError }: {
   )
 }
 
-function OnboardModal({ onClose, onDone, onError, existingSlugs }: {
-  onClose: () => void; onDone: (r: OnboardResult) => void; onError: (m: string) => void; existingSlugs: string[]
+function OnboardModal({ onClose, onDone, onError, existingSlugs, initialName }: {
+  onClose: () => void; onDone: (r: OnboardResult) => void; onError: (m: string) => void; existingSlugs: string[]; initialName?: string
 }): React.ReactElement {
-  const [nameEn, setNameEn] = useState('')
+  const [nameEn, setNameEn] = useState(initialName || '')
   const [nameSi, setNameSi] = useState('')
   const [slug, setSlug] = useState('')
   const [slugTouched, setSlugTouched] = useState(false)

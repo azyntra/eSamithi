@@ -1,0 +1,26 @@
+---
+// The dark hero at the top of every inner page (§5): aurora, kicker, title, lead.
+import Aurora from './Aurora.astro'
+interface Props { kicker: string; title?: string; a?: string; b?: string; sub?: string; center?: boolean }
+const { kicker, title, a, b, sub, center = false } = Astro.props
+---
+<section class:list={['night grain page-hero hero', { center }]}>
+  <Aurora />
+  <div class="dots"></div>
+  <div class="wrap">
+    <div class="in">
+      <div class="kicker">{kicker}</div>
+      <h1 class="h1">{title ? title : <>{a} <span class="gt">{b}</span></>}</h1>
+      {sub && <p class="lead">{sub}</p>}
+      <slot />
+    </div>
+  </div>
+</section>
+
+<style>
+  .hero { padding-top: calc(82px + clamp(40px, 6vw, 70px)); }
+  .in { max-width: 860px; }
+  .center .in { margin-inline: auto; }
+  .h1 { margin-top: 14px; font-size: clamp(38px, 5vw, 66px); }
+  .lead { margin-top: 20px; }
+</style>

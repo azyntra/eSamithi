@@ -234,6 +234,37 @@ async function ensureSchema() {
     created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (admin_id) REFERENCES super_admins(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
+  // Enquiries from the esamithi.com "Book a demo" form (website spec §5.8,
+  // §10.3). Personal data: kept 24 months unless the society became a
+  // customer (§13), swept by lib/enquiries.sweep().
+  // Needs its own grant (see tenant_stats_history above): UPDATE for the
+  // console's status changes, DELETE for the 24-month retention sweep.
+  //   GRANT UPDATE, DELETE ON esamithi_platform.public_enquiries TO 'platform_app'@'%';
+  await pool.query(`CREATE TABLE IF NOT EXISTS public_enquiries (
+    id             BIGINT PRIMARY KEY AUTO_INCREMENT,
+    name           VARCHAR(120) NOT NULL,
+    role           VARCHAR(40)  NOT NULL,
+    society        VARCHAR(160) NOT NULL,
+    district       VARCHAR(40)  DEFAULT NULL,
+    members_band   VARCHAR(20)  DEFAULT NULL,
+    phone          VARCHAR(20)  NOT NULL,
+    whatsapp       TINYINT      DEFAULT 1,
+    email          VARCHAR(160) DEFAULT NULL,
+    lang           VARCHAR(5)   DEFAULT 'en',
+    call_lang      VARCHAR(5)   DEFAULT NULL,
+    message        TEXT,
+    source_page    VARCHAR(120) DEFAULT NULL,
+    utm            JSON         DEFAULT NULL,
+    status         ENUM('new','contacted','demo_booked','society_created','not_now') NOT NULL DEFAULT 'new',
+    notes          TEXT,
+    samithi_slug   VARCHAR(30)  DEFAULT NULL,
+    created_at     TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMP    NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    updated_by     INT          DEFAULT NULL,
+    KEY idx_enq_status (status, created_at),
+    KEY idx_enq_created (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 }
 
 // First boot on a machine that already runs tenants: import the existing

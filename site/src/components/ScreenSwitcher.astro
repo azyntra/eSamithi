@@ -1,0 +1,73 @@
+---
+// Member app page hero (§5.3): a phone whose screen changes as you pick a
+// screen from the list. ARIA tabs with arrow-key support.
+import Phone from './devices/Phone.astro'
+import PhoneScreen from './devices/PhoneScreen.astro'
+import home from '../assets/app/home.jpg'
+import homeSi from '../assets/app/home-si.jpg'
+import money from '../assets/app/money.jpg'
+import loan from '../assets/app/loan.jpg'
+import notices from '../assets/app/notices.jpg'
+import agenda from '../assets/app/agenda.jpg'
+import sugg from '../assets/app/suggestions.jpg'
+import card from '../assets/app/card.jpg'
+import puruka from '../assets/app/puruka.jpg'
+import { t, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const m = t(lang).members
+const shots = [home, homeSi, money, loan, notices, agenda, sugg, card, puruka]
+const first = lang === 'si' ? 1 : 0
+---
+<div class="ss" data-ss>
+  <div class="ss-phone">
+    <Phone>
+      {m.screens.map((label, i) => (
+        <div role="tabpanel" id={`ss-p-${i}`} aria-labelledby={`ss-t-${i}`} hidden={i !== first}>
+          <PhoneScreen src={shots[i]} alt={`${m.screensLabel}: ${label}`} light={i < 2} widths={[290, 580]} sizes="280px" loading={i === first ? 'eager' : 'lazy'} />
+        </div>
+      ))}
+    </Phone>
+  </div>
+  <div class="list" role="tablist" aria-label={m.screensLabel} aria-orientation="vertical">
+    {m.screens.map((label, i) => (
+      <button type="button" role="tab" id={`ss-t-${i}`} aria-controls={`ss-p-${i}`} aria-selected={i === first ? 'true' : 'false'} tabindex={i === first ? 0 : -1} lang={i === 1 ? 'si' : undefined}>{label}</button>
+    ))}
+  </div>
+</div>
+
+<style>
+  .ss { display: flex; gap: 30px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .ss-phone { flex: 0 0 280px; max-width: 280px; }
+  [role='tabpanel'] { animation: fade .4s var(--ease); }
+  [role='tabpanel'][hidden] { display: none; }
+  @keyframes fade { from { opacity: 0; transform: scale(.985); } }
+  .list { flex: 1 1 180px; max-width: 230px; display: grid; gap: 8px; }
+  [role='tab'] { text-align: left; border-radius: 12px; padding: 11px 14px; min-height: 46px; font-size: 15px; font-weight: 600; cursor: pointer;
+    background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .85); border: 1px solid rgba(255, 255, 255, .12); transition: background .2s; }
+  [role='tab'][lang='si'] { font-family: var(--font-si); }
+  [role='tab']:hover { background: rgba(255, 255, 255, .12); }
+  [role='tab'][aria-selected='true'] { background: var(--grad-brand); color: #fff; border-color: transparent; }
+  @media (max-width: 640px) { .list { max-width: none; grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; } }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-ss]').forEach((root) => {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role=tab]'))
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[role=tabpanel]'))
+    let cur = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true')
+    const go = (i: number, focus = false) => {
+      cur = (i + tabs.length) % tabs.length
+      tabs.forEach((t, k) => { t.setAttribute('aria-selected', String(k === cur)); t.tabIndex = k === cur ? 0 : -1 })
+      panels.forEach((p, k) => { p.hidden = k !== cur })
+      if (focus) tabs[cur].focus()
+    }
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => go(i))
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); go(cur + 1, true) }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); go(cur - 1, true) }
+      })
+    })
+  })
+</script>

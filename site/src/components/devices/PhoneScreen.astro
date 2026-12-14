@@ -1,0 +1,36 @@
+---
+// One screen inside <Phone>: a status bar whose colour is the screenshot's own
+// top edge stretched (so it matches every header, blue or white), the
+// screenshot, and a strip for the home indicator in its bottom edge's colour.
+import { Image, getImage } from 'astro:assets'
+import type { ImageMetadata } from 'astro'
+interface Props { src: ImageMetadata; alt: string; light?: boolean; sizes?: string; widths?: number[]; loading?: 'eager' | 'lazy' }
+const { src, alt, light = false, sizes = '300px', widths = [300, 600], loading = 'lazy' } = Astro.props
+const edge = await getImage({ src, width: 48, format: 'webp' })
+---
+<div class="ps">
+  <div class:list={['sb', { light }]} style={`background-image:url(${edge.src})`} aria-hidden="true">
+    <span class="time">9:41</span>
+    <span class="icons">
+      <svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx=".8" /><rect x="5" y="5.5" width="3" height="6.5" rx=".8" /><rect x="10" y="3" width="3" height="9" rx=".8" /><rect x="15" y="0" width="3" height="12" rx=".8" /></svg>
+      <svg viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0L8 11.5Zm-4.2-4.3L2.2 5.6a8.2 8.2 0 0 1 11.6 0l-1.6 1.6a5.9 5.9 0 0 0-8.4 0ZM.6 4 0 3.4a11.3 11.3 0 0 1 16 0l-.6.6-1 1A9.8 9.8 0 0 0 1.6 5L.6 4Z" /></svg>
+      <svg viewBox="0 0 27 12" class="batt"><rect x=".6" y=".6" width="22.8" height="10.8" rx="3" fill="none" stroke-width="1.2" /><rect x="2.4" y="2.4" width="17" height="7.2" rx="1.6" /><path d="M25 4v4a2 2 0 0 0 0-4Z" /></svg>
+    </span>
+  </div>
+  <Image src={src} alt={alt} widths={widths} sizes={sizes} loading={loading} />
+  <div class="foot" style={`background-image:url(${edge.src})`} aria-hidden="true"></div>
+</div>
+
+<style>
+  .ps { display: flex; flex-direction: column; background: #fff; }
+  .sb { position: relative; height: 12.6cqw; display: flex; align-items: center; justify-content: space-between; padding: 1.4cqw 7.5cqw 0 9.5cqw;
+    background-size: 100% 6000%; background-position: top center; color: #0F172A; font: 600 4.3cqw/1 var(--font-latin); letter-spacing: -.01em; }
+  .sb.light { color: #fff; }
+  .icons { display: flex; align-items: center; gap: 1.4cqw; }
+  .icons svg { height: 3.1cqw; width: auto; fill: currentColor; stroke: currentColor; }
+  .icons svg:not(.batt) { stroke: none; }
+  .icons .batt { height: 3.3cqw; }
+  .icons .batt rect:first-child { opacity: .45; }
+  .ps > :global(img) { display: block; width: 100%; height: auto; }
+  .foot { height: 5.6cqw; background-size: 100% 6000%; background-position: bottom center; }
+</style>

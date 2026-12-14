@@ -46,20 +46,12 @@ server {
         proxy_read_timeout 15s;
     }
 
-    # Privacy policy (Google Play listing requirement)
-    location = /privacy { return 301 /privacy/; }
-    location /privacy/ {
-        alias /srv/privacy/;
-        index index.html;
-    }
-
-    # Child safety standards (Play CSAE declaration). Served out of the
-    # privacy mount so no compose change is needed — clean URL via alias.
-    location = /child-safety { return 301 /child-safety/; }
-    location /child-safety/ {
-        alias /srv/privacy/child-safety/;
-        index index.html;
-    }
+    # Privacy policy and child safety standards moved to the public website
+    # (decision D8, 10 Dec 2026). Google Play's listing still points here, so
+    # these stay as permanent redirects; prefix matches cover /privacy,
+    # /privacy/ and /privacy/index.html alike.
+    location /privacy      { return 301 https://esamithi.com/privacy/; }
+    location /child-safety { return 301 https://esamithi.com/child-safety/; }
 
     # Desktop auto-update feed (same content as the IP vhost)
     location /updates/ {
@@ -69,5 +61,5 @@ server {
         add_header Cache-Control "no-cache";
     }
 
-    location = / { return 302 /privacy/; }
+    location = / { return 302 https://esamithi.com/; }
 }

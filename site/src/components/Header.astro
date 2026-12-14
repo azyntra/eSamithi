@@ -1,0 +1,139 @@
+---
+// Header (§4.2): logo, main links, සිං | EN, Sign in ▾, Book a demo.
+// Transparent over the night hero; frosted glass after 24 px; on phones it
+// hides on scroll-down and returns on scroll-up. Menu is a full-screen sheet.
+import { t, path, LINKS, type Lang } from '../i18n'
+interface Props { lang: Lang; slug: string }
+const { lang, slug } = Astro.props
+const d = t(lang)
+const cur = slug.replace(/\/$/, '')
+const links = [
+  { slug: 'office', label: d.nav.office },
+  { slug: 'members-app', label: d.nav.members },
+  { slug: 'security', label: d.nav.security },
+  { slug: 'get-started', label: d.nav.start },
+  { slug: 'contact', label: d.nav.help }
+]
+---
+<header class="hdr" data-hdr>
+  <div class="wrap hdr-row">
+    <a class="logo" href={path(lang)} aria-label={d.nav.home}>
+      <span class="mark" aria-hidden="true">eS</span><span class="word">eSamithi</span>
+    </a>
+    <nav class="main-nav" aria-label="Main">
+      {links.map((l) => <a href={path(lang, l.slug)} aria-current={cur === l.slug ? 'page' : undefined}>{l.label}</a>)}
+    </nav>
+    <div class="tools">
+      <div class="lang" role="group" aria-label={d.nav.langLabel}>
+        <a href={path('si', slug)} lang="si" hreflang="si" aria-current={lang === 'si' ? 'true' : undefined} data-lang-switch>සිං</a>
+        <a href={path('en', slug)} lang="en" hreflang="en" aria-current={lang === 'en' ? 'true' : undefined} data-lang-switch>EN</a>
+      </div>
+      <details class="signin">
+        <summary>{d.nav.signin}<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></summary>
+        <div class="signin-menu">
+          <a href={LINKS.office} data-umami-event="cta_click" data-umami-event-which="office_signin">{d.nav.signinOffice}</a>
+          <a href={LINKS.memberWeb} data-umami-event="cta_click" data-umami-event-which="member_signin">{d.nav.signinMembers}</a>
+        </div>
+      </details>
+      <a class="btn btn-primary btn-sm demo" href={path(lang, 'demo')} data-umami-event="cta_click" data-umami-event-which="demo" data-umami-event-page="header">{d.nav.demo}</a>
+      <button class="menu-btn" type="button" aria-label={d.nav.menu} aria-haspopup="dialog" data-menu-open>
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <dialog class="sheet" aria-label={d.nav.menu} data-menu>
+    <div class="sheet-top">
+      <span class="logo"><span class="mark" aria-hidden="true">eS</span><span class="word">eSamithi</span></span>
+      <button class="menu-btn" type="button" aria-label={d.nav.close} data-menu-close>
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <nav aria-label="Menu" class="sheet-nav">
+      <a href={path(lang)}>{d.nav.home.replace('eSamithi ', '')}</a>
+      {links.map((l) => <a href={path(lang, l.slug)} aria-current={cur === l.slug ? 'page' : undefined}>{l.label}</a>)}
+      <a href={path(lang, 'download')}>{d.footer.download}</a>
+      <a href={LINKS.office}>{d.nav.signinOffice}</a>
+      <a href={LINKS.memberWeb}>{d.nav.signinMembers}</a>
+    </nav>
+    <div class="sheet-foot">
+      <a class="btn btn-primary" href={path(lang, 'demo')}>{d.cta.demo}</a>
+      <a class="btn btn-wa" href={`https://wa.me/${LINKS.whatsappNumber}`}>{d.cta.whatsapp}</a>
+    </div>
+  </dialog>
+</header>
+
+<style>
+  .hdr { position: sticky; top: 0; z-index: 50; margin-bottom: -82px; color: #fff; transition: background .3s, transform .35s var(--ease), box-shadow .3s; }
+  .hdr.scrolled { background: rgba(6, 11, 26, .72); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 1px 0 rgba(255, 255, 255, .08); }
+  .hdr.away { transform: translateY(-100%); }
+  .hdr-row { display: flex; align-items: center; gap: 24px; height: 82px; }
+  .logo { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; flex: 0 0 auto; }
+  .logo:hover { color: #fff; }
+  .mark { width: 38px; height: 38px; border-radius: 11px; background: var(--grad-brand); display: grid; place-items: center; font-weight: 800; font-size: 16px; font-family: var(--font-latin); box-shadow: 0 8px 24px -8px rgba(0, 205, 184, .8); }
+  .word { font-weight: 800; font-size: 20px; letter-spacing: -0.02em; font-family: var(--font-latin); }
+  .main-nav { display: flex; gap: 22px; flex: 1; justify-content: center; font-size: 15px; font-weight: 500; }
+  .main-nav a { white-space: nowrap; color: rgba(255, 255, 255, .82); text-decoration: none; padding: 8px 2px; border-bottom: 2px solid transparent; }
+  .main-nav a:hover, .main-nav a[aria-current] { color: #fff; border-bottom-color: var(--brand-teal); }
+  .tools { display: flex; align-items: center; gap: 12px; margin-left: auto; white-space: nowrap; }
+  :global(html:lang(si)) .main-nav { gap: 18px; }
+  .lang { display: flex; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); }
+  .lang a { min-width: 44px; min-height: 36px; display: grid; place-items: center; padding: 0 12px; border-radius: 999px; color: rgba(255, 255, 255, .8); text-decoration: none; font-weight: 600; font-size: 14px; }
+  .lang a[lang='si'] { font-family: var(--font-si); }
+  .lang a[aria-current] { background: var(--grad-brand); color: #fff; }
+  .signin { position: relative; }
+  .signin summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 10px 6px; font-size: 15px; font-weight: 500; min-height: 44px; }
+  .signin summary::-webkit-details-marker { display: none; }
+  .signin-menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 260px; padding: 8px; border-radius: 16px; background: rgba(11, 18, 48, .96); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .7); display: grid; }
+  .signin-menu a { color: #fff; text-decoration: none; padding: 12px 14px; border-radius: 10px; font-size: 15px; }
+  .signin-menu a:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+  .menu-btn { display: none; width: 46px; height: 46px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .06); color: #fff; cursor: pointer; place-items: center; }
+  .sheet { width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; padding: 0 20px 24px; border: 0; color: #fff; background: rgba(6, 11, 26, .96); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+  .sheet[open] { display: flex; flex-direction: column; }
+  .sheet::backdrop { background: rgba(0, 0, 0, .4); }
+  .sheet-top { display: flex; justify-content: space-between; align-items: center; height: 82px; }
+  .sheet-top .menu-btn { display: grid; }
+  .sheet-nav { display: grid; gap: 4px; margin-top: 8px; }
+  .sheet-nav a { color: #fff; text-decoration: none; font-size: 20px; font-weight: 600; padding: 14px 12px; border-radius: 14px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+  .sheet-nav a[aria-current] { background: rgba(255, 255, 255, .06); }
+  .sheet-foot { margin-top: auto; display: grid; gap: 12px; padding-top: 20px; }
+  @media (max-width: 1080px) { .main-nav { display: none; } .menu-btn { display: grid; } }
+  @media (max-width: 1240px) { :global(html:lang(si)) .main-nav { display: none; } :global(html:lang(si)) .menu-btn { display: grid; } }
+  @media (max-width: 640px) { .signin, .demo { display: none; } .hdr-row { gap: 12px; } .tools { gap: 8px; } }
+  @media (max-width: 360px) { .word { display: none; } }
+</style>
+
+<script>
+  const hdr = document.querySelector<HTMLElement>('[data-hdr]')
+  let lastY = window.scrollY
+  const onScroll = () => {
+    if (!hdr) return
+    const y = window.scrollY
+    hdr.classList.toggle('scrolled', y > 24)
+    const phone = window.innerWidth < 760
+    hdr.classList.toggle('away', phone && y > 160 && y > lastY && !hdr.querySelector('details[open]'))
+    lastY = y
+  }
+  window.addEventListener('scroll', onScroll, { passive: true })
+  onScroll()
+
+  const menu = document.querySelector<HTMLDialogElement>('[data-menu]')
+  document.querySelector('[data-menu-open]')?.addEventListener('click', () => menu?.showModal())
+  document.querySelector('[data-menu-close]')?.addEventListener('click', () => menu?.close())
+
+  // Sign-in menu: close on outside click and Escape.
+  const signin = document.querySelector<HTMLDetailsElement>('.signin')
+  document.addEventListener('click', (e) => { if (signin?.open && !signin.contains(e.target as Node)) signin.open = false })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && signin?.open) { signin.open = false; signin.querySelector('summary')?.focus() } })
+
+  // Language switch keeps the visitor on the same section (§6, X9).
+  document.querySelectorAll<HTMLAnchorElement>('[data-lang-switch]').forEach((a) => a.addEventListener('click', () => {
+    const secs = Array.from(document.querySelectorAll<HTMLElement>('main section[id]'))
+    const inView = secs.filter((s) => s.getBoundingClientRect().top < window.innerHeight * 0.4).pop()
+    try { sessionStorage.setItem('esamithi.section', inView ? inView.id : '') } catch {}
+  }))
+  try {
+    const id = sessionStorage.getItem('esamithi.section')
+    sessionStorage.removeItem('esamithi.section')
+    if (id) document.getElementById(id)?.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: 'start' })
+  } catch {}
+</script>

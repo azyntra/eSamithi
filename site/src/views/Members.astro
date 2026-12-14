@@ -1,0 +1,113 @@
+---
+// Member app (§5.3): hero + screens → membership card → iPhone → safety → help → final.
+import Base from '../layouts/Base.astro'
+import Aurora from '../components/Aurora.astro'
+import ScreenSwitcher from '../components/ScreenSwitcher.astro'
+import MemberCard from '../components/MemberCard.astro'
+import Films from '../components/Films.astro'
+import Faq from '../components/Faq.astro'
+import QR from '../components/QR.astro'
+import FinalBand from '../components/FinalBand.astro'
+import { t, LINKS, SITE, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const m = d.members
+const ld = [{
+  '@context': 'https://schema.org', '@type': 'MobileApplication', name: 'eSamithi member app',
+  applicationCategory: 'FinanceApplication', operatingSystem: 'Android, iOS (web app)', installUrl: LINKS.play,
+  publisher: { '@id': `${SITE}/#org` }, inLanguage: ['si', 'en']
+}, {
+  '@context': 'https://schema.org', '@type': 'HowTo', name: m.iosTitle, inLanguage: lang === 'si' ? 'si-LK' : 'en-LK',
+  step: m.ios.map((s, i) => ({ '@type': 'HowToStep', position: i + 1, name: s.title, text: s.body }))
+}, {
+  '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: m.help.map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } }))
+}]
+---
+<Base lang={lang} slug="members-app" title={d.meta.members.title} desc={d.meta.members.desc} jsonld={ld}>
+  <section class="night grain hero">
+    <Aurora />
+    <div class="dots"></div>
+    <div class="wrap grid">
+      <div>
+        <div class="kicker">{m.kicker}</div>
+        <h1 class="h1">{m.h1a} <span class="gt">{m.h1b}</span></h1>
+        <p class="lead">{m.sub}</p>
+        <div class="actions">
+          <a class="btn btn-primary" href={LINKS.play} data-umami-event="store_click" data-umami-event-store="play">{d.footer.play}</a>
+          <a class="btn btn-glass" href="#iphone">{m.iphoneLink}</a>
+        </div>
+      </div>
+      <ScreenSwitcher lang={lang} />
+    </div>
+  </section>
+
+  <section class="section white" id="card">
+    <div class="wrap split">
+      <div>
+        <div class="kicker">{m.cardKicker}</div>
+        <h2 class="h2">{m.cardTitle}</h2>
+        <p class="lead">{m.cardBody}</p>
+      </div>
+      <div class="card-stage"><MemberCard lang={lang} /></div>
+    </div>
+  </section>
+
+  <section class="section paper" id="iphone">
+    <div class="wrap">
+      <div class="kicker">{m.iosKicker}</div>
+      <h2 class="h2">{m.iosTitle}</h2>
+      <div class="ios">
+        <ol>
+          {m.ios.map((s, i) => (
+            <li class="card"><span class="num">{i + 1}</span><div><h3>{s.title}</h3><p>{s.body}</p></div></li>
+          ))}
+        </ol>
+        <div class="ios-side card">
+          <QR text={LINKS.memberWeb} label="m.esamithi.com" />
+          <a class="btn btn-dark" href={LINKS.memberWeb}>{m.iosOpen}</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section night grain" id="film">
+    <div class="wrap narrow"><Films lang={lang} only="member" /></div>
+  </section>
+
+  <section class="section white" id="safe">
+    <div class="wrap split top">
+      <div>
+        <div class="kicker">{m.safeKicker}</div>
+        <h2 class="h2">{m.safeTitle}</h2>
+        <ul class="ticks">{m.safe.map((x) => <li>{x}</li>)}</ul>
+      </div>
+      <Faq items={m.help} />
+    </div>
+  </section>
+
+  <FinalBand lang={lang} title={d.home.final.title} sub={d.home.final.sub} page="members-app" />
+</Base>
+
+<style>
+  .hero { padding-block: calc(82px + clamp(36px, 6vw, 64px)) clamp(60px, 8vw, 100px); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
+  .grid .h1 { margin-top: 14px; }
+  .grid .lead { margin-top: 20px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .split .lead { margin-top: 14px; }
+  .card-stage { display: grid; place-items: center; }
+  .ios { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 22px; margin-top: 32px; align-items: start; }
+  .ios ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .ios li { display: flex; gap: 16px; align-items: flex-start; }
+  .ios h3 { font-size: 19px; }
+  .ios p { color: var(--ink-2); font-size: 16px; margin-top: 4px; }
+  .ios-side { display: grid; justify-items: center; gap: 18px; }
+  .ios-side :global(svg) { width: 180px; }
+  @media (max-width: 800px) { .ios { grid-template-columns: 1fr; } }
+  .narrow { max-width: 820px; }
+  .top { align-items: flex-start; }
+  .ticks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 14px; }
+  .ticks li { padding-left: 34px; position: relative; color: var(--ink-2); }
+  .ticks li::before { content: '✓'; position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--grad-brand); color: #fff; font-size: 13px; font-weight: 800; display: grid; place-items: center; }
+</style>

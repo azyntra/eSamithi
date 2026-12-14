@@ -1,0 +1,33 @@
+---
+// 404 (§5.13): friendly, in both languages, with the main ways onward.
+import Base from '../layouts/Base.astro'
+import Aurora from '../components/Aurora.astro'
+import { t, path, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const links = [
+  [path(lang), d.nav.home], [path(lang, 'office'), d.nav.office], [path(lang, 'members-app'), d.nav.members],
+  [path(lang, 'demo'), d.nav.demo], [path(lang, 'contact'), d.footer.contact]
+]
+---
+<Base lang={lang} slug="" title={d.meta.notFound.title} desc={d.meta.notFound.desc} noindex>
+  <section class="night grain hero center">
+    <Aurora />
+    <div class="wrap in">
+      <p class="big gt" aria-hidden="true">404</p>
+      <h1 class="h1">{d.notFound.h1}</h1>
+      <p class="lead">{d.notFound.body}</p>
+      <ul class="actions">{links.map(([href, label]) => <li><a class="btn btn-glass" href={href}>{label}</a></li>)}</ul>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .hero { min-height: 86vh; display: grid; align-items: center; padding-block: calc(82px + 30px) 80px; }
+  .in { position: relative; z-index: 2; max-width: 760px; }
+  .big { font-size: clamp(90px, 16vw, 180px); font-weight: 800; line-height: 1; letter-spacing: -.05em; }
+  .h1 { font-size: clamp(34px, 4.4vw, 56px); margin-top: 10px; }
+  .lead { margin-top: 16px; }
+  .actions { list-style: none; padding: 0; }
+</style>

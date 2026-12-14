@@ -1,0 +1,85 @@
+---
+// Download (§5.9): every way in; the card that suits this device is lifted.
+import Base from '../layouts/Base.astro'
+import PageHero from '../components/PageHero.astro'
+import QR from '../components/QR.astro'
+import { t, fill, LINKS, SITE, type Lang } from '../i18n'
+import { releases, fileUrl } from '../lib/releases'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const x = d.download
+const rel = await releases()
+const mb = (n: number) => (n / 1048576).toFixed(0)
+const when = (iso: string) => iso ? new Intl.DateTimeFormat(lang === 'si' ? 'si-LK' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Colombo' }).format(new Date(iso + 'T00:00:00+05:30')) : ''
+const desk = [
+  { os: 'windows', ...x.windows, r: rel.windows, note: '' },
+  { os: 'mac', ...x.mac, r: rel.mac, note: x.mac.note }
+]
+const ld = [{
+  '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'eSamithi desktop app', applicationCategory: 'BusinessApplication',
+  operatingSystem: 'Windows, macOS', softwareVersion: rel.windows.version, downloadUrl: SITE + fileUrl(rel.windows.file), publisher: { '@id': `${SITE}/#org` }
+}]
+---
+<Base lang={lang} slug="download" title={d.meta.download.title} desc={d.meta.download.desc} jsonld={ld}>
+  <PageHero kicker={x.kicker} title={x.h1} sub={x.sub} />
+  <section class="section paper">
+    <div class="wrap dl" data-dl>
+      <article class="card" data-os="android">
+        <span class="tag">{x.suggested}</span>
+        <h2>{x.android.title}</h2><p>{x.android.body}</p>
+        <a class="btn btn-dark" href={LINKS.play} data-umami-event="store_click" data-umami-event-store="play">{x.android.cta}</a>
+      </article>
+      <article class="card" data-os="ios">
+        <span class="tag">{x.suggested}</span>
+        <h2>{x.iphone.title}</h2><p>{x.iphone.body}</p>
+        <a class="btn btn-dark" href={LINKS.memberWeb}>{x.iphone.cta}</a>
+      </article>
+      <article class="card" data-os="web">
+        <span class="tag">{x.suggested}</span>
+        <h2>{x.web.title}</h2><p>{x.web.body}</p>
+        <a class="btn btn-dark" href={LINKS.office} data-umami-event="cta_click" data-umami-event-which="open_office">{x.web.cta}</a>
+      </article>
+      {desk.map((k) => (
+        <article class="card" data-os={k.os}>
+          <span class="tag">{x.suggested}</span>
+          <h2>{k.title}</h2>
+          <p>{fill(x.version, { v: k.r.version })}{k.r.date && <> · {fill(x.released, { d: when(k.r.date) })}</>} · {fill(x.size, { s: mb(k.r.size) })}</p>
+          {k.note && <p class="note">{k.note}</p>}
+          <a class="btn btn-primary" href={fileUrl(k.r.file)} download data-umami-event="download" data-umami-event-os={k.os} data-umami-event-version={k.r.version}>{k.cta}</a>
+          <details class="sum"><summary>{x.checksum}</summary><code>{k.r.sha512}</code></details>
+        </article>
+      ))}
+      <aside class="card qr-card">
+        <QR text={SITE + '/app'} label="esamithi.com/app" />
+      </aside>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; }
+  .dl .card { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; position: relative; transition: transform .3s var(--ease), box-shadow .3s var(--ease); }
+  .dl h2 { font-size: 22px; }
+  .dl p { color: var(--ink-2); font-size: 16px; }
+  .dl .btn { margin-top: auto; }
+  .note { font-size: 14px !important; color: var(--muted) !important; }
+  .tag { display: none; font-size: 13px; font-weight: 700; color: #0B6B5E; background: #DDF8F4; border-radius: 999px; padding: 4px 10px; }
+  .dl .card.mine { border-color: var(--brand-teal); box-shadow: 0 24px 60px -24px rgba(0, 205, 184, .6); order: -1; }
+  .dl .card.mine .tag { display: inline-block; }
+  .sum { font-size: 13px; width: 100%; }
+  .sum summary { cursor: pointer; color: var(--muted); }
+  .sum code { display: block; margin-top: 6px; word-break: break-all; font-size: 12px; color: var(--ink-2); }
+  .qr-card { align-items: center !important; justify-content: center; }
+  .qr-card :global(svg) { width: 170px; }
+</style>
+
+<script>
+  // Lift the card that suits this device (§5.9). Only a hint: all stay visible.
+  const ua = navigator.userAgent
+  const os = /Android/i.test(ua) ? 'android'
+    : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios'
+    : /Windows/i.test(ua) ? 'windows'
+    : /Macintosh/i.test(ua) ? 'mac' : 'web'
+  document.querySelector(`[data-dl] [data-os="${os}"]`)?.classList.add('mine')
+</script>

@@ -1,0 +1,42 @@
+---
+// Book a demo / get a price (§5.8): what happens next + the form.
+import Base from '../layouts/Base.astro'
+import Aurora from '../components/Aurora.astro'
+import DemoForm from '../components/DemoForm.astro'
+import { t, wa, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const m = d.demo
+---
+<Base lang={lang} slug="demo" title={d.meta.demo.title} desc={d.meta.demo.desc}>
+  <section class="night grain hero">
+    <Aurora />
+    <div class="dots"></div>
+    <div class="wrap grid">
+      <div class="copy">
+        <div class="kicker">{m.kicker}</div>
+        <h1 class="h1">{m.h1a} <span class="gt">{m.h1b}</span></h1>
+        <p class="lead">{m.sub}</p>
+        <ol class="next">
+          {m.next.map((x, i) => (
+            <li><span class="num">{i + 1}</span><div><b>{x.title}</b><p>{x.body}</p></div></li>
+          ))}
+        </ol>
+        <a class="btn btn-wa" href={wa(d.wa.message)} data-umami-event="cta_click" data-umami-event-which="whatsapp" data-umami-event-page="demo">{m.waNow}</a>
+      </div>
+      <DemoForm lang={lang} source="demo" />
+    </div>
+  </section>
+</Base>
+
+<style>
+  .hero { padding-block: calc(82px + clamp(32px, 5vw, 60px)) clamp(60px, 8vw, 100px); }
+  .grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(32px, 5vw, 64px); align-items: start; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .h1 { margin-top: 14px; font-size: clamp(38px, 4.6vw, 62px); }
+  .lead { margin-top: 18px; }
+  .next { list-style: none; padding: 0; margin: 30px 0; display: grid; gap: 18px; }
+  .next li { display: flex; gap: 16px; align-items: flex-start; }
+  .next p { color: rgba(255, 255, 255, .72); font-size: 16px; }
+</style>

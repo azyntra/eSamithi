@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useSearchParams } from 'react-router-dom'
-import { LayoutDashboard, Building2, KeyRound, ScrollText, Moon, Sun, LogOut, BarChart3, Megaphone, Activity } from 'lucide-react'
+import { LayoutDashboard, Building2, KeyRound, ScrollText, Moon, Sun, LogOut, BarChart3, Megaphone, Activity, Inbox } from 'lucide-react'
 import { useAuth } from '../auth'
 import { revokeImpersonation } from '../lib/enter'
 import { useToast } from './ui'
@@ -8,6 +8,7 @@ import { useToast } from './ui'
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/samithis', label: 'Samithis', icon: Building2 },
+  { to: '/enquiries', label: 'Enquiries', icon: Inbox },
   { to: '/reports', label: 'Reports', icon: BarChart3 },
   { to: '/broadcasts', label: 'Broadcasts', icon: Megaphone },
   { to: '/operations', label: 'Operations', icon: Activity },
@@ -18,6 +19,7 @@ const NAV = [
 const TITLES: Record<string, { h: string; sub: string }> = {
   '/': { h: 'Fleet dashboard', sub: 'Platform-wide health and financials' },
   '/samithis': { h: 'Samithis', sub: 'Manage every society on the platform' },
+  '/enquiries': { h: 'Enquiries', sub: 'Demo requests from esamithi.com' },
   '/reports': { h: 'Cross-samithi reports', sub: 'Compare and export fleet figures' },
   '/broadcasts': { h: 'Broadcasts', sub: 'Announce to the whole fleet at once' },
   '/operations': { h: 'Operations', sub: 'Health, releases, and platform controls' },

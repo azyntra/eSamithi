@@ -1,0 +1,5 @@
+{
+  "_note": "Fallback when the update feed can't be reached at build time. Refresh with: npm run releases (copies the live feed here).",
+  "windows": { "version": "1.4.0", "file": "eSamithi Setup 1.4.0.exe", "size": 117106785, "sha512": "x60EuziwGXXOYKpjmCIrvZEWjZTXxrS3hUCOpKUAx2ch0Yrw/ouaccFb1FKLt0Ipt3JKxxvOQqwIoZ/iTypjlw==", "date": "2026-11-22" },
+  "mac": { "version": "1.2.1", "file": "eSamithi-1.2.1-arm64.dmg", "size": 143912467, "sha512": "qzepZVYkuQBuh83QWqHXMUtzBWaP6JNG8EAYO+eL/hi4ne+/xzF2RPUQAWa2n1Fyj4rEvzjgSJOCdsieIY5RKA==", "date": "2026-07-06" }
+}

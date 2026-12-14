@@ -1,0 +1,43 @@
+---
+// /demo/thanks/ and /demo/check/: where the no-JavaScript form lands (§5.8).
+// Not indexed; the sitemap leaves them out.
+import Base from '../layouts/Base.astro'
+import Aurora from '../components/Aurora.astro'
+import { t, path, wa, type Lang } from '../i18n'
+interface Props { lang: Lang; kind: 'thanks' | 'check' }
+const { lang, kind } = Astro.props
+const d = t(lang)
+const m = d.demo
+const ok = kind === 'thanks'
+---
+<Base lang={lang} slug={`demo/${kind}`} title={ok ? d.meta.thanks.title : d.meta.check.title} desc={ok ? d.meta.thanks.desc : d.meta.check.desc} noindex>
+  <section class="night grain hero center">
+    <Aurora />
+    <div class="wrap in">
+      <div class:list={['mark', { bad: !ok }]} aria-hidden="true">{ok ? '✓' : '!'}</div>
+      <h1 class="h1">{ok ? m.thanksAnon : m.checkTitle}</h1>
+      <p class="lead" data-why-busy={ok ? undefined : m.err.busy}>{ok ? m.thanksBody : m.checkBody}</p>
+      <div class="actions">
+        {ok
+          ? <a class="btn btn-wa" href={wa(d.wa.message)}>{d.cta.whatsapp}</a>
+          : <a class="btn btn-primary" href={path(lang, 'demo') + '#form'}>{m.checkBack}</a>}
+        <a class="btn btn-glass" href={path(lang)}>{m.home}</a>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .hero { min-height: 80vh; display: grid; align-items: center; padding-block: calc(82px + 40px) 80px; }
+  .in { position: relative; z-index: 2; max-width: 720px; }
+  .mark { width: 84px; height: 84px; margin: 0 auto 26px; border-radius: 50%; background: var(--grad-brand); display: grid; place-items: center; font-size: 40px; font-weight: 800; box-shadow: 0 16px 40px -10px rgba(0, 205, 184, .8); }
+  .mark.bad { background: linear-gradient(120deg, #C77A00, #FF9F43); box-shadow: 0 16px 40px -10px rgba(199, 122, 0, .8); }
+  .h1 { font-size: clamp(36px, 4.6vw, 58px); }
+  .lead { margin-top: 18px; }
+</style>
+
+<script>
+  // The platform sends a too-busy form here with ?why=busy (no JavaScript path).
+  const p = document.querySelector<HTMLElement>('[data-why-busy]')
+  if (p && new URLSearchParams(location.search).get('why') === 'busy') p.textContent = p.dataset.whyBusy!
+</script>

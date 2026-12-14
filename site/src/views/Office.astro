@@ -1,0 +1,86 @@
+---
+// Office web app (§5.2): hero → a day in the office → highlights → film → desktop → final.
+import Base from '../layouts/Base.astro'
+import PageHero from '../components/PageHero.astro'
+import DayInOffice from '../components/DayInOffice.astro'
+import Films from '../components/Films.astro'
+import FinalBand from '../components/FinalBand.astro'
+import { t, path, LINKS, SITE, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const d = t(lang)
+const o = d.office
+const icons = ['අ', 'M', 'Σ', 'R', 'A', '⌘']
+const ld = [{
+  '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'eSamithi office web app',
+  applicationCategory: 'BusinessApplication', operatingSystem: 'Web, Windows, macOS', url: LINKS.office,
+  publisher: { '@id': `${SITE}/#org` }, inLanguage: ['si', 'en']
+}, {
+  '@context': 'https://schema.org', '@type': 'VideoObject', name: d.film.office.title, description: d.film.office.lines.join(' '),
+  thumbnailUrl: `${SITE}/media/office-16x9.jpg`, contentUrl: `${SITE}/media/office-16x9.mp4`, uploadDate: '2026-12-08', duration: 'PT1M39S'
+}]
+---
+<Base lang={lang} slug="office" title={d.meta.office.title} desc={d.meta.office.desc} jsonld={ld}>
+  <PageHero kicker={o.kicker} a={o.h1a} b={o.h1b} sub={o.sub}>
+    <div class="actions">
+      <a class="btn btn-primary" href={path(lang, 'demo')} data-umami-event="cta_click" data-umami-event-which="demo" data-umami-event-page="office">{d.cta.demo}</a>
+      <a class="btn btn-glass" href={LINKS.office} data-umami-event="cta_click" data-umami-event-which="open_office">{d.cta.openOffice} <span class="sr-only">{d.cta.leaving}</span></a>
+    </div>
+  </PageHero>
+
+  <section class="section white" id="day">
+    <div class="wrap">
+      <div class="kicker">{o.dayKicker}</div>
+      <h2 class="h2">{o.dayTitle}</h2>
+      <div class="dio-wrap"><DayInOffice lang={lang} /></div>
+    </div>
+  </section>
+
+  <section class="section paper" id="highlights">
+    <div class="wrap">
+      <h2 class="h2">{o.hlTitle}</h2>
+      <div class="grid-auto hl">
+        {o.highlights.map((x, i) => (
+          <div class="card lift">
+            <span class="icon-chip" aria-hidden="true">{icons[i]}</span>
+            <h3>{x.title}</h3>
+            <p>{x.body}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section night grain" id="film">
+    <div class="wrap narrow"><Films lang={lang} only="office" /></div>
+  </section>
+
+  <section class="section white" id="desktop">
+    <div class="wrap desk">
+      <div>
+        <div class="kicker">{o.deskKicker}</div>
+        <h2 class="h2">{o.deskTitle}</h2>
+        <p class="lead">{o.deskBody}</p>
+        <p class="more"><a class="link-arrow" href={path(lang, 'download')}>{o.deskLink}</a></p>
+      </div>
+      <div class="os" aria-hidden="true"><span>Windows</span><span>macOS</span></div>
+    </div>
+  </section>
+
+  <FinalBand lang={lang} title={o.finalTitle} sub={o.finalSub} page="office" />
+</Base>
+
+<style>
+  .dio-wrap { margin-top: 36px; }
+  .hl { margin-top: 36px; }
+  .hl .card { display: flex; flex-direction: column; gap: 12px; }
+  .hl h3 { font-size: 20px; }
+  .hl p { color: var(--ink-2); font-size: 16px; }
+  .narrow { max-width: 820px; }
+  .desk { display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between; }
+  .desk > div:first-child { flex: 1 1 460px; }
+  .desk .lead { margin-top: 14px; }
+  .more { margin-top: 20px; }
+  .os { display: flex; gap: 14px; }
+  .os span { padding: 18px 24px; border-radius: 18px; background: var(--paper); border: 1px solid var(--line); font-weight: 700; }
+</style>

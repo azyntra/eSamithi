@@ -1,0 +1,66 @@
+---
+// X6 (§5.3, §8.6): a membership card that tilts under the pointer and turns
+// over when tapped. CSS 3D only. Made-up member; the QR opens the member-app page.
+import QR from './QR.astro'
+import { t, SITE, path, type Lang } from '../i18n'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const m = t(lang).members
+---
+<button type="button" class="mcard" aria-pressed="false" aria-label={m.cardFront} data-front={m.cardFront} data-back={m.cardBack} data-mcard>
+  <span class="inner">
+    <span class="side front" aria-hidden="true">
+      <span class="sheen"></span>
+      <span class="row"><b>SARANA WELFARE SOCIETY</b><i>eS</i></span>
+      <span class="chip"></span>
+      <span class="who">{m.cardMember}</span>
+      <span class="name">Nadeesha Perera</span>
+      <span class="row small"><span>No. 101</span><span>{m.cardSince}</span></span>
+    </span>
+    <span class="side back" aria-hidden="true">
+      <span class="qr"><QR text={SITE + path(lang, 'members-app')} /></span>
+      <span class="txt"><small>{m.cardScan}</small><b>{m.cardShow}</b><em>{m.cardDemo}</em></span>
+    </span>
+  </span>
+</button>
+
+<style>
+  .mcard { width: 100%; max-width: 440px; aspect-ratio: 1.586; border: 0; padding: 0; background: none; perspective: 1400px; cursor: pointer; border-radius: 22px; display: block; margin-inline: auto; }
+  .inner { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .7s var(--ease);
+    transform: rotateX(var(--rx, 0deg)) rotateY(calc(var(--flip, 0deg) + var(--ry, 0deg))); }
+  .mcard[aria-pressed='true'] { --flip: 180deg; }
+  .side { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; border-radius: 22px; overflow: hidden; text-align: left; color: #fff; }
+  .front { background: linear-gradient(135deg, #1F3FD1 0%, #2B5BFF 45%, #00B5A3 100%); box-shadow: 0 40px 80px -30px rgba(43, 91, 255, .8); padding: 7% 7%; display: flex; flex-direction: column; font-family: var(--font-latin); }
+  .sheen { position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .22) 45%, transparent 60%); transform: translateX(var(--shx, 0px)); mix-blend-mode: screen; }
+  .row { display: flex; justify-content: space-between; align-items: center; }
+  .row b { font-size: clamp(11px, 3.2vw, 15px); letter-spacing: .02em; }
+  .row i { font-style: normal; width: 34px; height: 34px; border-radius: 10px; background: rgba(255, 255, 255, .2); display: grid; place-items: center; font-weight: 800; font-size: 12px; }
+  .chip { margin-top: 6%; width: 46px; height: 34px; border-radius: 7px; background: linear-gradient(135deg, #F7D774, #C99A2E); }
+  .who { margin-top: auto; font-size: 13px; opacity: .85; letter-spacing: .08em; text-transform: uppercase; }
+  .name { font-size: clamp(20px, 5.5vw, 26px); font-weight: 800; }
+  .small { margin-top: 4px; font-size: 15px; opacity: .9; }
+  .back { transform: rotateY(180deg); background: var(--night-900); border: 1px solid rgba(143, 233, 221, .35); padding: 6%; display: flex; gap: 6%; align-items: center; }
+  .qr { flex: 0 0 44%; aspect-ratio: 1; background: #fff; border-radius: 12px; padding: 8px; }
+  .txt { display: grid; gap: 6px; }
+  .txt small { font-size: 13px; color: var(--teal-ink); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .txt b { font-size: clamp(14px, 3.6vw, 17px); line-height: 1.35; }
+  .txt em { font-style: normal; font-size: 13px; color: rgba(255, 255, 255, .6); }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-mcard]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const on = card.getAttribute('aria-pressed') !== 'true'
+      card.setAttribute('aria-pressed', String(on))
+      card.setAttribute('aria-label', on ? card.dataset.back! : card.dataset.front!)
+    })
+    card.addEventListener('pointermove', (e) => {
+      if (document.documentElement.dataset.motion === 'still' || e.pointerType !== 'mouse') return
+      const r = card.getBoundingClientRect()
+      card.style.setProperty('--ry', `${(((e.clientX - r.left) / r.width) - 0.5) * 16}deg`)
+      card.style.setProperty('--rx', `${-(((e.clientY - r.top) / r.height) - 0.5) * 12}deg`)
+      card.style.setProperty('--shx', `${(((e.clientX - r.left) / r.width) - 0.5) * 90}px`)
+    })
+    card.addEventListener('pointerleave', () => { card.style.setProperty('--ry', '0deg'); card.style.setProperty('--rx', '0deg'); card.style.setProperty('--shx', '0px') })
+  })
+</script>
