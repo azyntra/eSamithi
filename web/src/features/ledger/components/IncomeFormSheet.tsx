@@ -15,6 +15,7 @@ import { useAssets, useWallets } from '@/features/wallet/queries'
 import { errorMessage } from '@/lib/api/errors'
 import { todayIso } from '@/lib/format/dates'
 import { useT, type TranslationKey } from '@/lib/i18n'
+import { typeName } from '@/lib/i18n/typeName'
 import { useCreateIncome } from '../queries'
 import { SOURCE_KEY } from '../receipts'
 import { ASSET_SOURCES, BUILDING_SOURCES, HIDDEN_INCOME_CODES, MEMBER_INCOME_CODES, ONE_TIME_INCOME_CODES, type IncomePayload, type IncomeTransaction } from '../types'
@@ -56,7 +57,7 @@ interface IncomeFormSheetProps {
 }
 
 export function IncomeFormSheet({ open, onOpenChange, initialMemberId = null, onCreated }: IncomeFormSheetProps) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const types = useIncomeTypes()
   const wallets = useWallets()
   const assets = useAssets()
@@ -168,13 +169,13 @@ export function IncomeFormSheet({ open, onOpenChange, initialMemberId = null, on
   return (
     <FormSheet open={open} onOpenChange={onOpenChange} title={t('iform.title')} description={t('ledger.incomeSubtitle')} dirty={isDirty} submitting={create.isPending} submitLabel={create.isPending ? t('lform.recording') : t('iform.title')} onSubmit={onSubmit}>
       <div className="grid gap-5">
-        <Field label={t('iform.incomeType')} required error={msg(errors.income_type_id?.message)} description={ONE_TIME_INCOME_CODES.includes(code) ? t('iform.oneTimeNote', { name: selectedType?.name || '' }) : isFuneralFood ? t('iform.funeralFoodNote') : undefined}>
+        <Field label={t('iform.incomeType')} required error={msg(errors.income_type_id?.message)} description={ONE_TIME_INCOME_CODES.includes(code) ? t('iform.oneTimeNote', { name: typeName(selectedType?.name, lang) }) : isFuneralFood ? t('iform.funeralFoodNote') : undefined}>
           {({ id, invalid }) => (
             <NativeSelect id={id} autoFocus disabled={types.isPending} aria-busy={types.isPending || undefined} aria-invalid={invalid || undefined} {...register('income_type_id')}>
               <option value="">{t('iform.selectIncomeType')}</option>
               {activeTypes.map((it) => (
                 <option key={it.id} value={it.id}>
-                  {it.name}
+                  {typeName(it.name, lang)}
                 </option>
               ))}
             </NativeSelect>

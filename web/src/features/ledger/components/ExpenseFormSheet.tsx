@@ -16,6 +16,7 @@ import { errorMessage } from '@/lib/api/errors'
 import { formatCurrency } from '@/lib/format/currency'
 import { todayIso } from '@/lib/format/dates'
 import { useT, type TranslationKey } from '@/lib/i18n'
+import { typeName } from '@/lib/i18n/typeName'
 import { useCreateExpense } from '../queries'
 import { SOURCE_KEY } from '../receipts'
 import { BILL_CATEGORIES, MEMBER_BENEFIT_CODES, type ExpensePayload, type ExpenseTransaction } from '../types'
@@ -49,7 +50,7 @@ const schema = z
 type Values = z.infer<typeof schema>
 
 export function ExpenseFormSheet({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated?: (tx: ExpenseTransaction) => void }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const types = useExpenseTypes()
   const wallets = useWallets()
   const members = useMembersSlim()
@@ -155,7 +156,7 @@ export function ExpenseFormSheet({ open, onOpenChange, onCreated }: { open: bool
               <option value="">{t('eform.selectExpenseType')}</option>
               {activeTypes.map((et) => (
                 <option key={et.id} value={et.id}>
-                  {et.name}
+                  {typeName(et.name, lang)}
                 </option>
               ))}
             </NativeSelect>

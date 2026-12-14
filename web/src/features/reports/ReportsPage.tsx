@@ -19,6 +19,7 @@ import { formatCurrency, formatNumber } from '@/lib/format/currency'
 import { formatDate, todayIso } from '@/lib/format/dates'
 import { useSession } from '@/lib/api/session'
 import { useT } from '@/lib/i18n'
+import { typeName } from '@/lib/i18n/typeName'
 import { cn } from '@/lib/utils'
 import { filterUsage, STATUS_LABEL, usageRows } from './appUsage'
 import { AppUsageTab } from './AppUsageTab'
@@ -35,7 +36,7 @@ const THIS_YEAR = new Date().getFullYear()
 const YEARS = Array.from({ length: 10 }, (_, i) => THIS_YEAR - i)
 
 function CategoryTable({ title, rows, total, tone }: { title: string; rows: CategoryRow[]; total: number; tone: 'success' | 'danger' }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   return (
     <Card className="gap-0 overflow-hidden py-0">
       <div className="border-b border-border px-4 py-3 text-sm font-semibold">{title}</div>
@@ -57,7 +58,7 @@ function CategoryTable({ title, rows, total, tone }: { title: string; rows: Cate
           ) : (
             rows.map((r) => (
               <TableRow key={`${r.code}-${r.name}`}>
-                <TableCell>{r.name}</TableCell>
+                <TableCell>{typeName(r.name, lang)}</TableCell>
                 <TableCell className="tnum text-right text-muted-foreground">{formatNumber(r.entry_count)}</TableCell>
                 <TableCell className="tnum text-right font-medium">{formatCurrency(r.total)}</TableCell>
               </TableRow>
@@ -131,14 +132,14 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
       title: t('reports.incomeByCategory'),
       headers: [t('reports.category'), t('reports.entries'), t('common.total')],
       align: ['left', 'right', 'right'],
-      rows: s.income.map((r) => [r.name, formatNumber(r.entry_count), formatCurrency(r.total)]),
+      rows: s.income.map((r) => [typeName(r.name, lang), formatNumber(r.entry_count), formatCurrency(r.total)]),
       footer: [t('common.total'), '', formatCurrency(s.totals.income)]
     },
     {
       title: t('reports.expensesByCategory'),
       headers: [t('reports.category'), t('reports.entries'), t('common.total')],
       align: ['left', 'right', 'right'],
-      rows: s.expenses.map((r) => [r.name, formatNumber(r.entry_count), formatCurrency(r.total)]),
+      rows: s.expenses.map((r) => [typeName(r.name, lang), formatNumber(r.entry_count), formatCurrency(r.total)]),
       footer: [t('common.total'), '', formatCurrency(s.totals.expenses)]
     },
     {

@@ -1,6 +1,7 @@
 import { formatCurrency } from '@/lib/format/currency'
 import { formatDate } from '@/lib/format/dates'
 import { currentLang, translate, type TranslationKey } from '@/lib/i18n'
+import { typeName } from '@/lib/i18n/typeName'
 import { expenseVoucherNo, incomeReceiptNo } from '@/lib/print/numbers'
 import { buildReceiptHtml, printPaymentMethod } from '@/lib/print/receipt'
 import type { ExpenseTransaction, IncomeTransaction } from './types'
@@ -16,7 +17,7 @@ export function incomeReceiptHtml(tx: IncomeTransaction, societyName: string): s
     rows: [
       [pt('rcpt.receivedFrom'), tx.payer_name || '—'],
       ...(tx.member_nic ? ([[pt('rcpt.nic'), tx.member_nic]] as Array<[string, string]>) : []),
-      [pt('rcpt.incomeType'), tx.income_type_name || '—'],
+      [pt('rcpt.incomeType'), typeName(tx.income_type_name) || '—'],
       [pt('rcpt.paymentMethod'), printPaymentMethod(tx.payment_method)],
       [pt('rcpt.depositedTo'), tx.wallet_name || '—']
     ],
@@ -35,7 +36,7 @@ export function expenseVoucherHtml(tx: ExpenseTransaction, societyName: string):
     rows: [
       [pt('rcpt.paidTo'), tx.recipient_name || '—'],
       ...(tx.member_nic ? ([[pt('rcpt.nic'), tx.member_nic]] as Array<[string, string]>) : []),
-      [pt('rcpt.expenseType'), tx.expense_type_name || '—'],
+      [pt('rcpt.expenseType'), typeName(tx.expense_type_name) || '—'],
       [pt('rcpt.paymentMethod'), printPaymentMethod(tx.payment_method)],
       [pt('rcpt.paidFrom'), tx.wallet_name || '—']
     ],

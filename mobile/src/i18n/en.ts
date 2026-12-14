@@ -1539,7 +1539,24 @@ export const en = {
   'mob.settledFromTopup': 'Paid from the loan increase',
   'mob.totalLent': 'Total lent {amount}',
   'mob.firstPlusTopups': 'First loan {first} + added {added}',
-  'mob.rcptFromTopup': 'Deducted from the loan increase'
+  'mob.rcptFromTopup': 'Deducted from the loan increase',
+  'tname.membershipFee': 'Membership Fee',
+  'tname.entranceFee': 'Entrance Fee',
+  'tname.fine': 'Fine',
+  'tname.funeralFood': 'Funeral Food Collection',
+  'tname.bankInterest': 'Bank Interest',
+  'tname.buildingIncome': 'Building Income',
+  'tname.assetIncome': 'Asset Income',
+  'tname.otherIncome': 'Other Income',
+  'tname.loanInterest': 'Loan Interest',
+  'tname.loanFine': 'Loan Fine',
+  'tname.funeralBenefit': 'Funeral Benefit',
+  'tname.inlawFuneralBenefit': 'Mother-in-Law / Father-in-Law Funeral Benefit',
+  'tname.hospitalAssistance': 'Hospital Assistance',
+  'tname.grade5Scholarship': 'Grade 5 Scholarship Benefit',
+  'tname.yearEndBonus': 'Year-End Bonus',
+  'tname.billsOperational': 'Bills & Operational Expenses',
+  'tname.otherExpense': 'Other Expense'
 }
 
 export type TranslationKey = keyof typeof en

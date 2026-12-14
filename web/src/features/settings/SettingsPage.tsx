@@ -22,6 +22,7 @@ import { apiBase, clearSamithi } from '@/lib/api/samithi'
 import { forgetSamithi, useSession } from '@/lib/api/session'
 import { formatCurrency } from '@/lib/format/currency'
 import { useT } from '@/lib/i18n'
+import { groupName, typeName } from '@/lib/i18n/typeName'
 import type { ExpenseType, IncomeType, SystemUser } from './api'
 import { SecurityTab } from './components/SecurityTab'
 import { TypeDialog } from './components/TypeDialog'
@@ -32,7 +33,7 @@ import type { SettingsTab } from './tabs'
 export type { SettingsTab }
 
 export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChange: (tab: SettingsTab) => void }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const { user, samithi } = useSession()
   const isAdmin = user?.role === 'admin'
   const settings = useSettings()
@@ -90,7 +91,7 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
     try {
       if (kind === 'income') await saveIncome.mutateAsync({ id: row.id, payload: { is_active: 1 } })
       else await saveExpense.mutateAsync({ id: row.id, payload: { is_active: 1 } })
-      toast.success(t('settings.typeReactivated', { name: row.name }))
+      toast.success(t('settings.typeReactivated', { name: typeName(row.name, lang) }))
     } catch (e) {
       toast.error(errorMessage(e, t('settings.updateFailed')))
     }
@@ -143,7 +144,7 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
                 return (
                   <TableRow key={row.id} className={inactive ? 'opacity-60' : undefined}>
                     <TableCell>
-                      <span className="font-medium">{row.name}</span>
+                      <span className="font-medium">{typeName(row.name, lang)}</span>
                       {inactive && (
                         <Badge variant="neutral" className="ml-2">
                           {t('common.inactive')}
@@ -152,7 +153,7 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
                     </TableCell>
                     {kind === 'income' && (
                       <TableCell>
-                        <Badge variant="default">{(row as IncomeType).category_group}</Badge>
+                        <Badge variant="default">{groupName((row as IncomeType).category_group, lang)}</Badge>
                       </TableCell>
                     )}
                     <TableCell className="tnum text-right">{formatCurrency(amount)}</TableCell>
@@ -160,7 +161,7 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
                       <div className="flex items-center justify-end gap-0.5">
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button variant="ghost" size="icon-sm" aria-label={`${t('common.edit')}: ${row.name}`} onClick={() => (kind === 'income' ? setIncomeTarget(row as IncomeType) : setExpenseTarget(row as ExpenseType))}>
+                            <Button variant="ghost" size="icon-sm" aria-label={`${t('common.edit')}: ${typeName(row.name, lang)}`} onClick={() => (kind === 'income' ? setIncomeTarget(row as IncomeType) : setExpenseTarget(row as ExpenseType))}>
                               <Pencil />
                             </Button>
                           </TooltipTrigger>
@@ -169,7 +170,7 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
                         {inactive && (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <Button variant="ghost" size="icon-sm" className="text-success hover:bg-success-soft hover:text-success" aria-label={`${t('settings.reactivate')}: ${row.name}`} onClick={() => void reactivate(kind, row)}>
+                              <Button variant="ghost" size="icon-sm" className="text-success hover:bg-success-soft hover:text-success" aria-label={`${t('settings.reactivate')}: ${typeName(row.name, lang)}`} onClick={() => void reactivate(kind, row)}>
                                 <RotateCcw />
                               </Button>
                             </TooltipTrigger>
@@ -183,7 +184,7 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
                         ) : (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft hover:text-danger" aria-label={`${t('common.delete')}: ${row.name}`} onClick={() => setDeletingType({ kind, row })}>
+                              <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft hover:text-danger" aria-label={`${t('common.delete')}: ${typeName(row.name, lang)}`} onClick={() => setDeletingType({ kind, row })}>
                                 <Trash2 />
                               </Button>
                             </TooltipTrigger>
@@ -462,14 +463,14 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
         onOpenChange={(o) => !o && setDeletingType(null)}
         danger
         title={deletingType?.kind === 'expense' ? t('settings.deleteExpenseTypeTitle') : t('settings.deleteIncomeTypeTitle')}
-        description={deletingType ? t(deletingType.kind === 'expense' ? 'settings.deleteExpenseTypeMsg' : 'settings.deleteIncomeTypeMsg', { name: deletingType.row.name }) : ''}
+        description={deletingType ? t(deletingType.kind === 'expense' ? 'settings.deleteExpenseTypeMsg' : 'settings.deleteIncomeTypeMsg', { name: typeName(deletingType.row.name, lang) }) : ''}
         confirmLabel={t('settings.deleteTypeLabel')}
         busy={deleteIncome.isPending || deleteExpense.isPending}
         onConfirm={async () => {
           if (!deletingType) return
           try {
             const r = deletingType.kind === 'income' ? await deleteIncome.mutateAsync(deletingType.row.id) : await deleteExpense.mutateAsync(deletingType.row.id)
-            toast.success(r.deactivated ? t('settings.typeDeactivated', { name: deletingType.row.name }) : deletingType.kind === 'income' ? t('settings.incomeTypeDeleted') : t('settings.expenseTypeDeleted'))
+            toast.success(r.deactivated ? t('settings.typeDeactivated', { name: typeName(deletingType.row.name, lang) }) : deletingType.kind === 'income' ? t('settings.incomeTypeDeleted') : t('settings.expenseTypeDeleted'))
             setDeletingType(null)
           } catch (e) {
             toast.error(errorMessage(e, t('settings.deleteFailed')))

@@ -16,6 +16,7 @@ import { useSession } from '@/lib/api/session'
 import { formatCurrency } from '@/lib/format/currency'
 import { formatDate } from '@/lib/format/dates'
 import { useT, type TranslationKey } from '@/lib/i18n'
+import { typeName } from '@/lib/i18n/typeName'
 import { cn } from '@/lib/utils'
 import { AttendanceStaffCard } from './components/AttendanceStaffCard'
 import { DeleteMemberDialog } from './components/DeleteMemberDialog'
@@ -273,7 +274,7 @@ function StatementTab({ loading, error, data, onRetry }: { memberId: number; loa
         {rows.map((r) => (
           <TableRow key={r.id} className={cn(r.status === 'Void' && 'opacity-50 [&_td:nth-child(-n+3)]:line-through')}>
             <TableCell className="tnum whitespace-nowrap">{formatDate(r.date, lang)}</TableCell>
-            <TableCell>{r.type_name}</TableCell>
+            <TableCell>{typeName(r.type_name, lang)}</TableCell>
             <TableCell className={cn('tnum text-right font-semibold', tone === 'success' ? 'text-success' : 'text-danger')}>{formatCurrency(r.amount)}</TableCell>
             <TableCell className="text-center">
               <StatusPill value={r.status} />

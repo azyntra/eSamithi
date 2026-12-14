@@ -18,6 +18,7 @@ import { formatCurrency } from '@/lib/format/currency'
 import { downloadCsv, toCsv } from '@/lib/format/csv'
 import { formatDate, todayIso } from '@/lib/format/dates'
 import { useT } from '@/lib/i18n'
+import { typeName } from '@/lib/i18n/typeName'
 import { cn } from '@/lib/utils'
 import { ledgerApiFor } from './api'
 import { ExpenseFormSheet } from './components/ExpenseFormSheet'
@@ -74,7 +75,7 @@ export function LedgerPage({ kind, search, onSearchChange }: LedgerPageProps) {
   }, [search.create]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const societyName = settings.data?.society_name || 'eSamithi'
-  const types = useMemo(() => ((income ? incomeTypes.data : expenseTypes.data) ?? []).filter((x) => Number(x.is_active) === 1).map((x) => ({ id: x.id, name: x.name })), [income, incomeTypes.data, expenseTypes.data])
+  const types = useMemo(() => ((income ? incomeTypes.data : expenseTypes.data) ?? []).filter((x) => Number(x.is_active) === 1).map((x) => ({ id: x.id, name: typeName(x.name, lang) })), [income, incomeTypes.data, expenseTypes.data, lang])
   const rows = (list.data?.transactions ?? []) as LedgerTx[]
   const total = list.data?.total ?? 0
   const activeTotal = list.data?.active_total ?? 0
@@ -104,8 +105,8 @@ export function LedgerPage({ kind, search, onSearchChange }: LedgerPageProps) {
         const method = PAYMENT_METHOD_KEY[tx.payment_method] ? t(PAYMENT_METHOD_KEY[tx.payment_method]!) : tx.payment_method
         const status = tx.status === 'Active' ? t('rcpt.stActive') : t('rcpt.stVoid')
         return income
-          ? [date, (tx as IncomeTransaction).payer_name ?? '', tx.member_nic ?? '', (tx as IncomeTransaction).income_type_name ?? '', method, tx.wallet_name ?? '', (tx.amount / 100).toFixed(2), status, tx.notes ?? '']
-          : [date, (tx as ExpenseTransaction).recipient_name ?? '', tx.member_nic ?? '', (tx as ExpenseTransaction).expense_type_name ?? '', (tx as ExpenseTransaction).voucher_no ?? '', method, tx.wallet_name ?? '', (tx.amount / 100).toFixed(2), status, tx.notes ?? '']
+          ? [date, (tx as IncomeTransaction).payer_name ?? '', tx.member_nic ?? '', typeName((tx as IncomeTransaction).income_type_name, lang), method, tx.wallet_name ?? '', (tx.amount / 100).toFixed(2), status, tx.notes ?? '']
+          : [date, (tx as ExpenseTransaction).recipient_name ?? '', tx.member_nic ?? '', typeName((tx as ExpenseTransaction).expense_type_name, lang), (tx as ExpenseTransaction).voucher_no ?? '', method, tx.wallet_name ?? '', (tx.amount / 100).toFixed(2), status, tx.notes ?? '']
       })
       downloadCsv(`${income ? 'income' : 'expense'}-ledger-${todayIso()}.csv`, toCsv(headers, data))
       toast.success(t('ledger.exported', { count: data.length }))
@@ -141,10 +142,10 @@ export function LedgerPage({ kind, search, onSearchChange }: LedgerPageProps) {
         enableSorting: false,
         cell: ({ row }) => {
           const tx = row.original
-          const typeName = income ? (tx as IncomeTransaction).income_type_name : (tx as ExpenseTransaction).expense_type_name
+          const stored = income ? (tx as IncomeTransaction).income_type_name : (tx as ExpenseTransaction).expense_type_name
           return (
             <div className="min-w-0">
-              <div>{typeName}</div>
+              <div>{typeName(stored, lang)}</div>
               {tx.notes && (
                 <div className="max-w-[240px] truncate text-[11px] text-muted-foreground" title={tx.notes}>
                   {tx.notes}

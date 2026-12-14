@@ -1542,5 +1542,22 @@ export const si: Partial<Record<TranslationKey, string>> = {
   'mob.settledFromTopup': 'වැඩි කළ ණයෙන් පියවීම',
   'mob.totalLent': 'මුළු ණය මුදල {amount}',
   'mob.firstPlusTopups': 'පළමු ණය {first} + එකතු කළ {added}',
-  'mob.rcptFromTopup': 'වැඩි කළ ණයෙන් අඩු කිරීම'
+  'mob.rcptFromTopup': 'වැඩි කළ ණයෙන් අඩු කිරීම',
+  'tname.membershipFee': 'සාමාජික ගාස්තුව',
+  'tname.entranceFee': 'ඇතුළත් වීමේ ගාස්තුව',
+  'tname.fine': 'දඩ මුදල්',
+  'tname.funeralFood': 'අවමංගල්‍ය ආහාර සඳහා එකතුව',
+  'tname.bankInterest': 'බැංකු පොලිය',
+  'tname.buildingIncome': 'ගොඩනැගිලි ආදායම',
+  'tname.assetIncome': 'වත්කම් ආදායම',
+  'tname.otherIncome': 'වෙනත් ආදායම්',
+  'tname.loanInterest': 'ණය පොලිය',
+  'tname.loanFine': 'ණය දඩ මුදල්',
+  'tname.funeralBenefit': 'අවමංගල්‍ය ප්‍රතිලාභය',
+  'tname.inlawFuneralBenefit': 'සහකරුගේ දෙමාපිය අවමංගල්‍ය ප්‍රතිලාභය',
+  'tname.hospitalAssistance': 'රෝහල් ආධාරය',
+  'tname.grade5Scholarship': '5 ශ්‍රේණියේ ශිෂ්‍යත්ව ප්‍රතිලාභය',
+  'tname.yearEndBonus': 'වසර අවසාන ප්‍රසාද මුදල',
+  'tname.billsOperational': 'බිල්පත් සහ මෙහෙයුම් වියදම්',
+  'tname.otherExpense': 'වෙනත් වියදම්'
 }

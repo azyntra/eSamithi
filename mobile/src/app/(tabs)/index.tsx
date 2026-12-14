@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as SecureStore from '../../lib/storage'
 import { useT } from '../../i18n'
+import { typeName } from '../../i18n/typeName'
 import { radius, spacing, type as typeScale, usePalette, useThemeMode } from '../../theme'
 import { useType } from '../../typography'
 import { useAnnouncements, useDues, useProfile, useSocietyInfo, useStatement, type LedgerRow } from '../../api/hooks'
@@ -297,7 +298,7 @@ export default function Home(): React.ReactElement {
                   key={`${row.direction}-${row.id}`}
                   first={i === 0}
                   date={row.date}
-                  title={row.type_name}
+                  title={typeName(row.type_name, t)}
                   cents={row.amount}
                   direction={row.direction}
                   hidden={hidden}

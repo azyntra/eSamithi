@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { errorMessage } from '@/lib/api/errors'
 import { useT, type TranslationKey } from '@/lib/i18n'
+import { groupName } from '@/lib/i18n/typeName'
 import type { ExpenseType, IncomeType } from '../api'
 import { useSaveExpenseType, useSaveIncomeType } from '../queries'
 
@@ -34,7 +35,7 @@ interface TypeDialogProps {
 }
 
 export function TypeDialog({ kind, type, onOpenChange }: TypeDialogProps) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const saveIncome = useSaveIncomeType()
   const saveExpense = useSaveExpenseType()
   const save = kind === 'income' ? saveIncome : saveExpense
@@ -96,7 +97,7 @@ export function TypeDialog({ kind, type, onOpenChange }: TypeDialogProps) {
                   <NativeSelect id={id} disabled={isSystem} aria-describedby={describedBy} {...register('category_group')}>
                     {groups.map((g) => (
                       <option key={g} value={g}>
-                        {g}
+                        {groupName(g, lang)}
                       </option>
                     ))}
                   </NativeSelect>
