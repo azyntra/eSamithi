@@ -73,7 +73,7 @@ export default function Requests(): React.ReactElement {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: p.text, fontSize: typeScale.body, fontFamily: ty.family.bold, lineHeight: ty.lh(typeScale.body) }}>
-                {r.type === 'loan' ? t('mob.reqTypeLoan') : r.type === 'concern' ? t('mob.reqTypeConcern') : t('mob.reqTypeCorrection')}
+                {r.type === 'loan' ? (r.mode === 'topup' ? t('mob.loanIncrease') : t('mob.reqTypeLoan')) : r.type === 'concern' ? t('mob.reqTypeConcern') : t('mob.reqTypeCorrection')}
               </Text>
               <Text style={{ color: p.textMuted, fontSize: typeScale.micro, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.micro) }}>{formatDate(r.created_at)}</Text>
               {/* Under the title, not beside it: Sinhala status words are long */}

@@ -1,13 +1,15 @@
 import React, { useState } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useT } from '../i18n'
 import { radius, spacing, type as typeScale, usePalette } from '../theme'
 import { useType } from '../typography'
-import { useCreateRequest, useSocietyInfo } from '../api/hooks'
+import { useCreateRequest, useSocietyInfo, useStatement } from '../api/hooks'
 import { errorMessage } from '../api/client'
 import { formatCurrency } from '../lib/money'
+import { formatDate } from '../lib/date'
+import { isOpenLoan, loanOwed } from '../lib/loans'
 import { Button, Callout, Input, ScalePressable, useCardStyle } from '../ui'
 
 type ReqType = 'loan' | 'correction'
@@ -22,6 +24,14 @@ export default function NewRequest(): React.ReactElement {
   const card = useCardStyle()
   const create = useCreateRequest()
   const society = useSocietyInfo()
+  const statement = useStatement()
+  // From the loan's own page (?loan=), or any request while a loan is open in
+  // a society that keeps one loan per member: the new money goes onto that
+  // loan. An older server sends no setting, and then this is a plain request.
+  const { loan: loanParam } = useLocalSearchParams<{ loan?: string }>()
+  const openLoans = (statement.data?.loans ?? []).filter(isOpenLoan)
+  const onePerMember = Boolean(society.data?.second_loan_mode) && society.data?.second_loan_mode !== 'topup_or_separate'
+  const increase = openLoans.find((l) => l.id === Number(loanParam)) ?? (onePerMember ? openLoans[0] : undefined)
 
   const [type, setType] = useState<ReqType>('loan')
   const [amount, setAmount] = useState('')
@@ -35,7 +45,7 @@ export default function NewRequest(): React.ReactElement {
     try {
       await create.mutateAsync(
         type === 'loan'
-          ? { type, amount: Math.round(parseFloat(amount) * 100), purpose: purpose.trim() }
+          ? { type, amount: Math.round(parseFloat(amount) * 100), purpose: purpose.trim(), ...(increase ? { mode: 'topup' as const, loan_id: increase.id } : {}) }
           : { type, message: message.trim() }
       )
       setDone(true)
@@ -89,14 +99,17 @@ export default function NewRequest(): React.ReactElement {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: spacing.lg }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', gap: spacing.md, marginBottom: spacing.lg }}>
-          {typeCard('loan', 'wallet-outline', t('mob.reqTypeLoan'), t('mob.reqLoanHint'))}
+          {typeCard('loan', 'wallet-outline', increase ? t('mob.loanIncrease') : t('mob.reqTypeLoan'), increase ? t('mob.loanIncreaseHint') : t('mob.reqLoanHint'))}
           {typeCard('correction', 'create-outline', t('mob.reqTypeCorrection'), t('mob.reqCorrectionHint'))}
         </View>
 
         {type === 'loan' ? (
           <>
+            {increase ? (
+              <Callout text={t('mob.loanIncreaseInfo', { date: formatDate(increase.date_issued), owed: formatCurrency(loanOwed(increase)) })} />
+            ) : null}
             <Callout text={[maxLoan ? t('mob.reqMaxLoan', { amount: formatCurrency(maxLoan) }) : null, t('mob.reqPendingLimit')].filter(Boolean).join(' ')} />
-            <Input label={t('mob.reqAmount')} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="Rs. 10000" />
+            <Input label={increase ? t('mob.loanIncreaseAmount') : t('mob.reqAmount')} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="Rs. 10000" />
             <Input
               label={t('mob.reqPurpose')}
               value={purpose}
@@ -117,7 +130,7 @@ export default function NewRequest(): React.ReactElement {
             <Text style={{ flex: 1, color: p.danger, fontSize: typeScale.caption, fontFamily: ty.family.semibold, lineHeight: ty.lh(typeScale.caption) }}>{error}</Text>
           </View>
         ) : null}
-        <Button label={t('mob.reqSubmit')} icon="send-outline" onPress={submit} loading={create.isPending} disabled={!valid} />
+        <Button label={t('mob.reqSubmit')} icon="send-outline" onPress={submit} loading={create.isPending} disabled={!valid || (Boolean(loanParam) && statement.isPending)} />
       </ScrollView>
     </KeyboardAvoidingView>
   )
