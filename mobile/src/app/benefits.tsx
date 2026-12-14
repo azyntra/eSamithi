@@ -1,6 +1,7 @@
 import React from 'react'
 import { Text, View } from 'react-native'
 import { useT } from '../i18n'
+import { typeName } from '../i18n/typeName'
 import { spacing, type as typeScale, usePalette } from '../theme'
 import { interFamily } from '../typography'
 import { useBenefitsSchedule } from '../api/hooks'
@@ -37,7 +38,7 @@ export default function Benefits(): React.ReactElement {
               key={`${b.code ?? b.name}-${i}`}
               first={i === 0}
               icon="gift-outline"
-              label={b.name}
+              label={typeName(b.name, t)}
               right={
                 <Text style={{ color: paid ? p.success : p.textMuted, fontSize: typeScale.body, fontFamily: interFamily.bold, fontVariant: ['tabular-nums'] }}>
                   {paid ? formatCurrency(b.standard_payout) : '—'}

@@ -3,6 +3,7 @@ import { Text, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useT } from '../../../i18n'
+import { typeName } from '../../../i18n/typeName'
 import { radius, spacing, type as typeScale, usePalette } from '../../../theme'
 import { interFamily, useType } from '../../../typography'
 import { formatDate } from '../../../lib/date'
@@ -52,6 +53,7 @@ export default function ReceiptScreen(): React.ReactElement {
     if (m === 'Cash') return t('mob.rcptPmCash')
     if (m === 'Bank Transfer') return t('mob.rcptPmBankTransfer')
     if (m === 'Cheque') return t('mob.rcptPmCheque')
+    if (m === 'Deducted from top-up') return t('mob.rcptFromTopup')
     return m
   }
 
@@ -89,7 +91,7 @@ export default function ReceiptScreen(): React.ReactElement {
           <>
             <Row label={t('mob.rcptReceivedFrom')} value={r.member.full_name ?? '—'} />
             {!!r.member.nic && <Row label={t('mob.nic')} value={r.member.nic} />}
-            <Row label={t('mob.rcptType')} value={r.type_name ?? '—'} />
+            <Row label={t('mob.rcptType')} value={typeName(r.type_name, t) || '—'} />
             {!!r.months_covered && <Row label={t('mob.rcptMonthsCovered')} value={r.months_covered} />}
             <Row label={t('mob.rcptPaymentMethod')} value={paymentMethod(r.payment_method)} />
           </>
@@ -99,7 +101,7 @@ export default function ReceiptScreen(): React.ReactElement {
           <>
             <Row label={t('mob.rcptPaidTo')} value={r.member.full_name ?? '—'} />
             {!!r.member.nic && <Row label={t('mob.nic')} value={r.member.nic} />}
-            <Row label={t('mob.rcptType')} value={r.type_name ?? '—'} />
+            <Row label={t('mob.rcptType')} value={typeName(r.type_name, t) || '—'} />
             <Row label={t('mob.rcptPaymentMethod')} value={paymentMethod(r.payment_method)} />
           </>
         )}

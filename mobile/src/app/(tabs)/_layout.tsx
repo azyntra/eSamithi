@@ -34,7 +34,7 @@ export default function TabsLayout(): React.ReactElement {
     // A notice push carries { type: 'announcement', id }: open that notice.
     // Anything else (or an older server without an id) lands on the list.
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = (response?.notification?.request?.content?.data ?? {}) as { type?: string; id?: number | string; report_id?: number | string; sam?: string }
+      const data = (response?.notification?.request?.content?.data ?? {}) as { type?: string; id?: number | string; report_id?: number | string; loan_id?: number | string; sam?: string }
       const id = Number(data.id)
       // "Please update eSamithi" (scripts/announceAppVersion.js): straight to Play
       if (data.type === 'app_update') { void openStore(); return }
@@ -64,6 +64,18 @@ export default function TabsLayout(): React.ReactElement {
         if (data.sam && data.sam !== activeProfile?.slug && profiles.some((pr) => pr.slug === data.sam)) {
           switchProfile(data.sam).then(open).catch(() => {})
         } else open()
+        return
+      }
+      // "Your loan was increased": open that loan, in its own society
+      if (data.type === 'loan_topup') {
+        const loanId = Number(data.loan_id)
+        const go = (): void => {
+          if (Number.isFinite(loanId) && loanId > 0) router.push(`/loan/${loanId}`)
+          else router.push('/(tabs)/money')
+        }
+        if (data.sam && data.sam !== activeProfile?.slug && profiles.some((pr) => pr.slug === data.sam)) {
+          switchProfile(data.sam).then(go).catch(() => {})
+        } else go()
         return
       }
       if (data.type === 'announcement' && Number.isFinite(id) && id > 0) router.push(`/notice/${id}`)

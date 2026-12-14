@@ -3,6 +3,7 @@ import { Text, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useT } from '../../i18n'
+import { typeName } from '../../i18n/typeName'
 import { spacing, type as typeScale, usePalette } from '../../theme'
 import { interFamily, useType } from '../../typography'
 import { useDues, useStatement, type LedgerRow, type StatementLoan } from '../../api/hooks'
@@ -194,7 +195,7 @@ export default function MyMoney(): React.ReactElement {
             <TimelineRow
               first={item.first}
               date={row.date}
-              title={row.type_name}
+              title={typeName(row.type_name, t)}
               cents={row.amount}
               direction={row.status === 'Active' ? item.direction : undefined}
               muted={row.status !== 'Active'}
