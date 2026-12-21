@@ -29,6 +29,9 @@ export interface Profile {
   // Extra things this member may do in the app. 'attendance' = the office
   // has nominated them to mark attendance. Absent on older servers.
   permissions?: string[]
+  // Officer roles (docs/OFFICER-ROLES-REQUIREMENTS.md §8.3). Absent on older servers.
+  roles?: Array<{ code: string; name_en: string; name_si: string }>
+  officer_permissions?: string[]
 }
 
 export interface LedgerRow {

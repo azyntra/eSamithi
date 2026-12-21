@@ -78,6 +78,15 @@ export default function TabsLayout(): React.ReactElement {
         } else go()
         return
       }
+      // "You are now Treasurer" (OFFICER-ROLES §9): open the Officer hub,
+      // in the society that gave the role
+      if (data.type === 'officer_role') {
+        const go = (): void => { router.push('/officer') }
+        if (data.sam && data.sam !== activeProfile?.slug && profiles.some((pr) => pr.slug === data.sam)) {
+          switchProfile(data.sam).then(go).catch(() => {})
+        } else go()
+        return
+      }
       if (data.type === 'announcement' && Number.isFinite(id) && id > 0) router.push(`/notice/${id}`)
       else router.push('/(tabs)/notices')
     })
