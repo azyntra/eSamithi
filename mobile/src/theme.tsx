@@ -50,7 +50,15 @@ export const palettes = {
     memorialBg: '#EEF1F5',
     dangerBg: '#FDECEC',
     warningBg: '#FDF1E3',
-    successBg: '#E6F4EA'
+    successBg: '#E6F4EA',
+    // Officer tools (docs/OFFICER-ROLES-REQUIREMENTS.md §10.2): a deep teal,
+    // apart from the member blue, so another member's data never looks like
+    // your own. White on officer is 5.5:1; officerOnSoft on officerSoft 5.0:1.
+    officer: '#0F766E',
+    onOfficer: '#FFFFFF',
+    onOfficerMuted: '#CCFBF1',
+    officerSoft: '#E6F4F1',
+    officerOnSoft: '#0F766E'
   },
   dark: {
     bg: '#0A1324',
@@ -88,7 +96,12 @@ export const palettes = {
     memorialBg: '#1E293B',
     dangerBg: '#361518',
     warningBg: '#2D2110',
-    successBg: '#0E2A1B'
+    successBg: '#0E2A1B',
+    officer: '#115E59',
+    onOfficer: '#FFFFFF',
+    onOfficerMuted: '#CCFBF1',
+    officerSoft: '#10302D',
+    officerOnSoft: '#5EEAD4'
   }
 }
 

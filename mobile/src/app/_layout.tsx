@@ -72,6 +72,14 @@ function RootNavigator(): React.ReactElement {
         <Stack.Screen name="loan/[id]" options={{ title: t('nav.loans') }} />
         <Stack.Screen name="notice/[id]" options={{ title: t('mob.noticeTitle') }} />
         <Stack.Screen name="report" options={{ title: t('mob.reportConcern') }} />
+        <Stack.Screen name="officer/index" options={{ title: t('mob.offTitle') }} />
+        <Stack.Screen name="officer/members" options={{ title: t('mob.offToolMembers') }} />
+        <Stack.Screen name="officer/member/[id]" options={{ title: t('mob.offMemberTitle') }} />
+        <Stack.Screen name="officer/loans" options={{ title: t('mob.offToolLoans') }} />
+        <Stack.Screen name="officer/loan/[id]" options={{ title: t('nav.loans') }} />
+        <Stack.Screen name="officer/money" options={{ title: t('mob.offToolMoney') }} />
+        <Stack.Screen name="officer/reports" options={{ title: t('mob.offToolReports') }} />
+        <Stack.Screen name="officer/activity" options={{ title: t('mob.offToolActivity') }} />
         <Stack.Screen name="receipt/[kind]/[id]" options={{ title: t('mob.rcptTitle') }} />
         <Stack.Screen name="profile" options={{ title: t('mob.myProfile') }} />
         <Stack.Screen name="benefits" options={{ title: t('mob.benefits') }} />

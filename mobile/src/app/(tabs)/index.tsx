@@ -35,6 +35,8 @@ import { MembershipCard } from '../../ui/MembershipCard'
 import { NoticeCard } from '../../ui/NoticeCard'
 import { NextMeetingCard } from '../../ui/agendas'
 import { useNextMeeting } from '../../api/minutes'
+import { useOfficer } from '../../lib/officer'
+import { OfficerCard } from '../../ui/OfficerCard'
 
 // Home (redesign §6.2): one glance answers "am I OK?". The gradient hero holds
 // who you are and your status; everything below is one tap from its detail.
@@ -58,6 +60,8 @@ export default function Home(): React.ReactElement {
   const notices = useAnnouncements()
   // The next meeting, from its published agenda (AGENDAS §8.1.5)
   const nextMeeting = useNextMeeting()
+  // Officers get one teal door to their tools (OFFICER-ROLES §6.1)
+  const officer = useOfficer()
   const society = useSocietyInfo()
   const { seenId } = useNoticesSeen()
   const card = useCardStyle()
@@ -230,6 +234,10 @@ export default function Home(): React.ReactElement {
 
       <View style={{ paddingHorizontal: spacing.lg }}>
         {showStale ? <View style={{ marginTop: spacing.md }}><StaleBanner /></View> : null}
+
+        {officer.isOfficer ? (
+          <OfficerCard roleNames={officer.roleNames} toolCount={officer.tools.length} onPress={() => router.push('/officer')} />
+        ) : null}
 
         {/* 2 — what members ask the office about */}
         <View style={{ flexDirection: 'row', gap: spacing.xs, marginTop: spacing.lg }}>
