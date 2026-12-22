@@ -1,7 +1,7 @@
 // Website enquiries — DB test (website spec §5.8, §10.3, §13).
 // Needs a throwaway MySQL schema:
 //   DB_HOST=127.0.0.1 DB_PORT=3307 PLATFORM_DB_USER=root PLATFORM_DB_PASSWORD=… \
-//   PLATFORM_DB_NAME=esamithi_platform_test TENANTS_FILE=/nonexistent node --test test/
+//   PLATFORM_DB_NAME=esamithi_platform_test TENANTS_FILE=/nonexistent node --test test/*.test.js
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');

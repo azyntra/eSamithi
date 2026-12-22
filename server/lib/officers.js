@@ -29,8 +29,13 @@ async function secretaryPermission(memberId, pool = getPool()) {
         AND (m.app_enabled IS NULL OR m.app_enabled = 1)`,
     [memberId]
   );
-  if (rows.length === 0) return { allowed: false, code: 'NOT_SECRETARY' };
-  return { allowed: true, userId: rows[0].user_id };
+  if (rows.length > 0) return { allowed: true, userId: rows[0].user_id };
+  // A member holding a role with minutes.manage while the society's Officer
+  // tools are on (docs/OFFICER-ROLES-REQUIREMENTS.md §4.2)
+  const { officerContext } = require('./permissions');
+  const ctx = await officerContext(memberId, pool).catch(() => null);
+  if (ctx && ctx.permissions.has('minutes.manage')) return { allowed: true, userId: null };
+  return { allowed: false, code: 'NOT_SECRETARY' };
 }
 
 // The position of the active system user linked to this member, or null

@@ -19,6 +19,7 @@ import { useT, type TranslationKey } from '@/lib/i18n'
 import { typeName } from '@/lib/i18n/typeName'
 import { cn } from '@/lib/utils'
 import { AttendanceStaffCard } from './components/AttendanceStaffCard'
+import { RolesCard } from './components/RolesCard'
 import { DeleteMemberDialog } from './components/DeleteMemberDialog'
 import { useCardPrint } from './components/PrintCardsDialog'
 import { MemberFormSheet } from './components/MemberForm'
@@ -236,6 +237,7 @@ export function MemberPage({ memberId, tab }: { memberId: number; tab: MemberTab
         <TabsContent value="app">
           <div className="grid gap-4">
             <AppAccessCard member={m} canManage={isAdmin} />
+            <RolesCard memberId={m.id} />
             <AttendanceStaffCard member={m} />
           </div>
         </TabsContent>

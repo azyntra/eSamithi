@@ -900,6 +900,153 @@ async function loanLedgerPage(pool) {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 }
 
+// 033 — officer roles (docs/OFFICER-ROLES-REQUIREMENTS.md §8.2, release O1).
+// A role is a named job (President, Treasurer…) with a set of permissions; a
+// member holds a role for a term. Terms are never deleted: ending one stamps
+// ended_at, so the office keeps the full history. officer_actions is the
+// append-only log of everything done with officer powers (and of the role
+// changes themselves). Seeded from what existed before: Society Positions of
+// linked office users, and members nominated as attendance staff.
+async function officerRoles(pool) {
+  const { BUILTIN_ROLES } = require('../lib/permissions');
+  await pool.query(`CREATE TABLE IF NOT EXISTS roles (
+    id          INT PRIMARY KEY AUTO_INCREMENT,
+    code        VARCHAR(40)  NOT NULL,
+    name_en     VARCHAR(80)  NOT NULL,
+    name_si     VARCHAR(80)  NOT NULL,
+    builtin     TINYINT      NOT NULL DEFAULT 1,
+    max_holders INT          NULL DEFAULT NULL,
+    sort        INT          NOT NULL DEFAULT 0,
+    active      TINYINT      NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_roles_code (code)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS role_permissions (
+    role_id    INT         NOT NULL,
+    permission VARCHAR(40) NOT NULL,
+    PRIMARY KEY (role_id, permission),
+    CONSTRAINT fk_role_permissions_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS member_roles (
+    id                  INT PRIMARY KEY AUTO_INCREMENT,
+    member_id           INT          NOT NULL,
+    role_id             INT          NOT NULL,
+    starts_on           DATE         NOT NULL,
+    ends_on             DATE         NULL DEFAULT NULL,
+    area                VARCHAR(80)  NULL DEFAULT NULL,
+    note                VARCHAR(255) NULL DEFAULT NULL,
+    assigned_by_user_id INT          NULL DEFAULT NULL,
+    assigned_by_name    VARCHAR(255) NULL DEFAULT NULL,
+    assigned_at         TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    ended_at            TIMESTAMP    NULL DEFAULT NULL,
+    ended_by_name       VARCHAR(255) NULL DEFAULT NULL,
+    end_reason          VARCHAR(255) NULL DEFAULT NULL,
+    KEY idx_member_roles_member (member_id, ended_at),
+    KEY idx_member_roles_role (role_id, ended_at),
+    CONSTRAINT fk_member_roles_role FOREIGN KEY (role_id) REFERENCES roles(id),
+    CONSTRAINT fk_member_roles_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS officer_actions (
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    member_id   INT          NULL DEFAULT NULL,
+    user_id     INT          NULL DEFAULT NULL,
+    actor_name  VARCHAR(255) NULL DEFAULT NULL,
+    role_codes  VARCHAR(255) NULL DEFAULT NULL,
+    permission  VARCHAR(40)  NULL DEFAULT NULL,
+    action      VARCHAR(40)  NOT NULL,
+    ref_table   VARCHAR(40)  NULL DEFAULT NULL,
+    ref_id      INT          NULL DEFAULT NULL,
+    amount      BIGINT       NULL DEFAULT NULL,
+    detail      VARCHAR(500) NULL DEFAULT NULL,
+    client_ref  VARCHAR(64)  NULL DEFAULT NULL,
+    device_id   VARCHAR(64)  NULL DEFAULT NULL,
+    ip          VARCHAR(64)  NULL DEFAULT NULL,
+    created_at  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_officer_actions_member (member_id, created_at),
+    KEY idx_officer_actions_time (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
+  // The nine built-in roles; their default permissions only on first seed,
+  // so a society's own changes are never overwritten by a re-run
+  for (const [i, r] of BUILTIN_ROLES.entries()) {
+    const [res] = await pool.query(
+      'INSERT IGNORE INTO roles (code, name_en, name_si, builtin, max_holders, sort) VALUES (?, ?, ?, 1, ?, ?)',
+      [r.code, r.name_en, r.name_si, r.max, (i + 1) * 10]
+    );
+    if (res.affectedRows > 0) {
+      for (const perm of r.perms) {
+        await pool.query('INSERT IGNORE INTO role_permissions (role_id, permission) VALUES (?, ?)', [res.insertId, perm]);
+      }
+    }
+  }
+
+  // Seed terms from what existed before roles (only when no term exists yet)
+  const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM member_roles');
+  if (Number(n) === 0) {
+    await pool.query(`INSERT INTO member_roles (member_id, role_id, starts_on, assigned_by_name, note)
+      SELECT u.member_id, r.id,
+             DATE(COALESCE((SELECT MAX(e.created_at) FROM officer_events e
+                             WHERE e.user_id = u.id AND e.field = 'society_position' AND e.after_value = u.society_position), NOW())),
+             'eSamithi', 'From the office user''s Society Position'
+        FROM users u JOIN roles r ON r.code = u.society_position
+       WHERE u.society_position IS NOT NULL AND u.member_id IS NOT NULL
+         AND (u.is_active IS NULL OR u.is_active = 1)`);
+    await pool.query(`INSERT INTO member_roles (member_id, role_id, starts_on, assigned_by_name, note)
+      SELECT m.id, r.id, DATE(COALESCE(m.app_staff_granted_at, NOW())), 'eSamithi', 'From attendance staff'
+        FROM members m JOIN roles r ON r.code = 'attendance_helper'
+       WHERE m.app_staff_attendance = 1`);
+  }
+
+  // The society's Officer tools switch: off until the office turns it on
+  await pool.query("INSERT IGNORE INTO settings (`key`, `value`) VALUES ('officer_app_enabled', '0')");
+}
+
+// 034 — the built-in income and expense types, and loan settings for an empty
+// society. New tenants are built from 000 (schema only), so the seed rows of the
+// old 001/003 SQL never reached them: loan repayments failed with "System income
+// type loan_interest is missing". Coded types can never be deleted, so a missing
+// code is always a gap: adopt a same-named custom type, else add it. Settings
+// only go into a society with no members and no loans, so no live society's
+// rates can change.
+const BUILTIN_INCOME = [
+  ['membership_fee', 'Membership Fee', 'Fees'], ['entrance_fee', 'Entrance Fee', 'Fees'], ['fine', 'Fine', 'Fines'],
+  ['funeral_food_collection', 'Funeral Food Collection', 'Funeral'], ['bank_interest', 'Bank Interest', 'Interest'],
+  ['building_income', 'Building Income', 'Building'], ['asset_income', 'Asset Income', 'Assets'],
+  ['other_income', 'Other Income', 'Other'], ['loan_interest', 'Loan Interest', 'Loans'], ['loan_fine', 'Loan Fine', 'Loans']
+];
+const BUILTIN_EXPENSE = [
+  ['funeral_benefit', 'Funeral Benefit'], ['inlaw_funeral_benefit', 'Mother-in-Law / Father-in-Law Funeral Benefit'],
+  ['hospital_assistance', 'Hospital Assistance'], ['grade5_scholarship', 'Grade 5 Scholarship Benefit'],
+  ['year_end_bonus', 'Year-End Bonus'], ['bills_operational', 'Bills & Operational Expenses'], ['other_expense', 'Other Expense']
+];
+const NEW_SOCIETY_SETTINGS = [
+  ['required_guarantors', '2'], ['monthly_interest_rate', '1.0'], ['late_fine_rate', '10.0'], ['max_loan_limit', '100000'],
+  ['grace_period_days', '7'], ['low_wallet_threshold', '500000'], ['dashboard_date_range', 'current_month']
+];
+async function builtinSeeds(pool) {
+  const adopt = async (table, code, name, insert) => {
+    const [[has]] = await pool.query(`SELECT id FROM ${table} WHERE code = ? LIMIT 1`, [code]);
+    if (has) return;
+    const [[same]] = await pool.query(`SELECT id FROM ${table} WHERE code IS NULL AND LOWER(TRIM(name)) = LOWER(?) ORDER BY id LIMIT 1`, [name]);
+    if (same) await pool.query(`UPDATE ${table} SET code = ? WHERE id = ?`, [code, same.id]);
+    else await insert();
+  };
+  for (const [code, name, group] of BUILTIN_INCOME) {
+    await adopt('income_types', code, name, () => pool.query(
+      'INSERT INTO income_types (name, standard_amount, category_group, code, is_active) VALUES (?, 0, ?, ?, 1)', [name, group, code]));
+  }
+  for (const [code, name] of BUILTIN_EXPENSE) {
+    await adopt('expense_types', code, name, () => pool.query(
+      'INSERT INTO expense_types (name, standard_payout, code, is_active) VALUES (?, 0, ?, 1)', [name, code]));
+  }
+  const [[{ members }]] = await pool.query('SELECT COUNT(*) AS members FROM members');
+  const [[{ loans }]] = await pool.query('SELECT COUNT(*) AS loans FROM loans');
+  if (Number(members) === 0 && Number(loans) === 0) {
+    for (const [key, value] of NEW_SOCIETY_SETTINGS) {
+      await pool.query('INSERT IGNORE INTO settings (`key`, `value`) VALUES (?, ?)', [key, value]);
+    }
+  }
+}
+
 module.exports = [
   { id: '000_base_schema', up: baseSchema },
   { id: '004_loan_payment_wallet', up: loanPaymentWallet },
@@ -930,5 +1077,7 @@ module.exports = [
   { id: '029_loan_payment_split', up: loanPaymentSplit },
   { id: '030_loan_payment_fine_part', up: loanPaymentFinePart },
   { id: '031_loan_topups', up: loanTopups },
-  { id: '032_loan_ledger_page', up: loanLedgerPage }
+  { id: '032_loan_ledger_page', up: loanLedgerPage },
+  { id: '033_officer_roles', up: officerRoles },
+  { id: '034_builtin_seeds', up: builtinSeeds }
 ];

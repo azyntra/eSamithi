@@ -4,6 +4,7 @@ import { useRouter, type Href } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import Constants from 'expo-constants'
+import * as Updates from 'expo-updates'
 import * as SecureStore from '../../lib/storage'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { BIOMETRIC_KEY, useAuth } from '../../auth/AuthContext'
@@ -12,6 +13,8 @@ import { NotificationsRow } from '../../lib/webPushUi'
 import { useT } from '../../i18n'
 import { clearUnsent, countUnsent } from '../../lib/unsent'
 import { useProfile, useSocietyInfo } from '../../api/hooks'
+import { useOfficer } from '../../lib/officer'
+import { formatDate } from '../../lib/date'
 import { radius, spacing, type as typeScale, usePalette, useThemeMode, type ThemeMode } from '../../theme'
 import { interFamily, useType } from '../../typography'
 import {
@@ -77,8 +80,7 @@ export default function Me(): React.ReactElement {
   }
 
   const prof = profile.data
-  const isStaff = prof?.permissions?.includes('attendance') === true
-  const isSecretary = prof?.permissions?.includes('minutes') === true
+  const officer = useOfficer()
   const societyName = society.data?.society_name ?? activeProfile?.name ?? ''
   // Keep the society switcher's stored name in step with a rename
   useEffect(() => {
@@ -165,17 +167,11 @@ export default function Me(): React.ReactElement {
       <GroupLabel>{t('mob.meSafety')}</GroupLabel>
       {group([{ href: '/report', icon: 'shield-checkmark-outline', label: t('mob.reportConcern') }])}
 
-      {isSecretary ? (
+      {/* One door to every officer tool (OFFICER-ROLES §6.1) */}
+      {officer.isOfficer ? (
         <>
-          <GroupLabel>{t('mob.mmOfficerGroup')}</GroupLabel>
-          {group([{ href: '/meeting-records/secretary', icon: 'create-outline', label: t('mob.mmSecretaryRow') }])}
-        </>
-      ) : null}
-
-      {isStaff ? (
-        <>
-          <GroupLabel>{t('mob.meStaff')}</GroupLabel>
-          {group([{ href: '/attendance', icon: 'scan-outline', label: t('mob.attMenu') }])}
+          <GroupLabel>{t('mob.offGroup')}</GroupLabel>
+          {group([{ href: '/officer', icon: 'briefcase-outline', label: t('mob.offTools') }])}
         </>
       ) : null}
 
@@ -256,7 +252,10 @@ export default function Me(): React.ReactElement {
       <View style={{ alignItems: 'center', marginTop: spacing.xl, gap: spacing.sm }}>
         <LogoTile size={34} />
         <Text style={{ color: p.textMuted, fontSize: typeScale.micro, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.micro) }}>
-          {t('mob.version', { v: Constants.expoConfig?.version ?? '1.0.0' })}
+          {/* The store version never changes with an over-the-air update, so name the update's date too */}
+          {Platform.OS !== 'web' && !Updates.isEmbeddedLaunch && Updates.createdAt
+            ? t('mob.versionUpdate', { v: Constants.expoConfig?.version ?? '1.0.0', d: formatDate(Updates.createdAt.toISOString()) })
+            : t('mob.version', { v: Constants.expoConfig?.version ?? '1.0.0' })}
         </Text>
       </View>
     </Screen>

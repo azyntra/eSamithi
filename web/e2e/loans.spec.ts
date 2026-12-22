@@ -2,6 +2,22 @@ import { expect, test, type Page } from '@playwright/test'
 import { CODE, firstDataRow, fundFirstWallet, signIn, uniqueSuffix } from './helpers'
 
 // The member picker is a combobox with a searchable list
+// A run that failed half-way leaves its loan on Madusanka (member 003), and the
+// next run would then be offered a top-up instead of a new loan: remove them
+async function deleteLoanLeftovers(page: Page) {
+  for (let i = 0; i < 5; i++) {
+    await page.goto('loans')
+    await firstDataRow(page)
+    const left = page.getByRole('table').locator('tbody tr:not([data-skeleton])').filter({ hasText: /E2E loan / }).first()
+    if (!(await left.isVisible())) return
+    await left.getByRole('button', { name: /delete loan permanently/i }).click()
+    const confirm = page.getByRole('alertdialog')
+    await confirm.getByRole('textbox').fill('003')
+    await confirm.getByRole('button', { name: /delete loan permanently/i }).click()
+    await expect(page.getByText(/loan permanently deleted/i)).toBeVisible()
+  }
+}
+
 async function pickMember(page: Page, label: RegExp, name: string) {
   await page.getByRole('dialog').getByRole('combobox', { name: label }).click()
   const listbox = page.getByRole('dialog').last()
@@ -47,6 +63,7 @@ test.describe('loans', () => {
     // Give the wallet we are about to disburse from a float of its own: the
     // testbed's balances are whatever earlier runs left behind.
     const wallet = await fundFirstWallet(page)
+    await deleteLoanLeftovers(page)
     await page.goto('loans')
     await firstDataRow(page)
     // Tag this run's loan so a leftover from an earlier run can never match

@@ -15,7 +15,7 @@ import { todayIso } from '@/lib/format/dates'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { meetingRecordsApi, preparePhoto, uploadAudio } from '../api'
-import { useDraft, useInvalidateRecords, useLinkCandidates, useMeetingRecord, useSetDraft } from '../queries'
+import { useDraft, useForgetDraft, useInvalidateRecords, useLinkCandidates, useMeetingRecord, useSetDraft } from '../queries'
 import { formatBytes, formatDuration, type DraftView } from '../types'
 
 interface QueuedPage {
@@ -62,6 +62,7 @@ export function DraftEditor({ id, onBack, onPublished, onDiscarded }: { id: numb
   const draft = useDraft(id)
   const setDraft = useSetDraft()
   const invalidate = useInvalidateRecords()
+  const forgetDraft = useForgetDraft()
 
   const [details, setDetails] = useState({ title: '', meeting_date: '', change_summary: '', meeting_time: '', venue: '' })
   const [queue, setQueue] = useState<QueuedPage[]>([])
@@ -465,8 +466,10 @@ export function DraftEditor({ id, onBack, onPublished, onDiscarded }: { id: numb
           try {
             await meetingRecordsApi.discardDraft(id)
             setConfirmDiscard(false)
-            await invalidate()
+            // Leave first, then refresh the lists in the background
+            forgetDraft(id)
             onDiscarded()
+            void invalidate()
           } catch (err) {
             toast.error(errorMessage(err))
           } finally {

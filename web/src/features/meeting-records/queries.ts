@@ -48,6 +48,14 @@ export function useInvalidateRecords() {
   return () => qc.invalidateQueries({ queryKey: qk.meetingRecordsRoot })
 }
 
+// After a discard: forget the deleted draft first, so the refresh that follows
+// never re-asks the server for it (that answers "not found" and the editor
+// would flash an error before leaving)
+export function useForgetDraft() {
+  const qc = useQueryClient()
+  return (id: number) => qc.removeQueries({ queryKey: qk.meetingDraft(id), exact: true })
+}
+
 // Draft mutations answer with the whole draft: put it straight in the cache
 export function useSetDraft() {
   const qc = useQueryClient()

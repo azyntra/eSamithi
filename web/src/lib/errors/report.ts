@@ -8,10 +8,14 @@ import { getSessionState } from '@/lib/api/session'
 // the route. One report per distinct crash per tab; the endpoint is rate
 // limited and a render loop must not turn into a flood.
 const filed = new Set<string>()
+// Browser notices that are not faults: Chrome reports a ResizeObserver
+// callback that settled in the next frame as an error.
+const NOISE = [/^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/]
 
 export function reportCrash(error: unknown, context: string, fatal = true): void {
   try {
     const message = error instanceof Error ? error.message : String(error ?? 'unknown error')
+    if (NOISE.some((re) => re.test(message))) return
     const key = `${message}|${context}`
     if (filed.has(key)) return
     filed.add(key)

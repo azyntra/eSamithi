@@ -5,6 +5,14 @@ const { authMiddleware, requireAdmin } = require('../middleware/auth');
 const { getMemberStatement } = require('../lib/memberQueries');
 const { sendPushToMembers } = require('../lib/push');
 
+const roles = require('../lib/roles');
+
+// The office user making a change, for the officer activity log
+async function staffActor(req, pool) {
+  const [[me]] = await pool.query('SELECT full_name, username FROM users WHERE id = ?', [req.user.id]);
+  return { userId: req.user.id, name: me ? (me.full_name || me.username) : null };
+}
+
 const router = express.Router();
 router.use(authMiddleware);
 
@@ -47,6 +55,8 @@ router.put('/:id/app-access', requireAdmin, async (req, res, next) => {
         [id]
       );
       if (revoked.affectedRows > 0) await logStaffEvent(pool, id, 'revoke', req, 'app_disabled');
+      // …and the Attendance helper role ends with it (officer roles stay in step)
+      await roles.ensureRole(pool, id, 'attendance_helper', false, await staffActor(req, pool), 'Mobile app access disabled').catch((e) => console.error('[members] role sync:', e.message));
     }
 
     if (reset_pin === true) {
@@ -177,6 +187,9 @@ router.put('/:id/app-staff', async (req, res, next) => {
         );
       }
       await logStaffEvent(pool, id, want === 1 ? 'grant' : 'revoke', req);
+      // The Attendance helper role follows this switch (officer roles stay in step)
+      await roles.ensureRole(pool, id, 'attendance_helper', want === 1, await staffActor(req, pool), 'Attendance staff switch')
+        .catch((e) => console.error('[members] role sync:', e.message));
       if (want === 1) {
         // Fire-and-forget: tell the member the new screen is there
         sendPushToMembers(pool, [id], {

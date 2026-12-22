@@ -47,4 +47,65 @@ async function getMemberStatement(runner, memberId) {
   };
 }
 
-module.exports = { getMemberStatement };
+// One loan as its member sees it: figures, guarantor names (never their NIC
+// or phone), payments and top-ups (never the office's notes, reference,
+// wallet or who entered it). The caller checks who may see the loan and
+// brings its figures up to date first. Officers with loans.view see the same.
+async function getLoanView(conn, loanId) {
+  const [loanRows] = await conn.query(
+    `SELECT l.id, l.principal_amount, l.principal_owed, l.interest_owed, l.fines_owed,
+            l.purpose, DATE_FORMAT(l.date_issued, '%Y-%m-%d') as date_issued, l.status, l.is_migrated
+     FROM loans l WHERE l.id = ?`,
+    [loanId]
+  );
+
+  // Guarantor names only — no NIC/phone of other members to the app
+  const [guarantors] = await conn.query(
+    `SELECT m.full_name FROM loan_guarantors lg JOIN members m ON lg.member_id = m.id WHERE lg.loan_id = ?`,
+    [loanId]
+  );
+
+  const [payments] = await conn.query(
+    `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') as date, principal_paid, interest_paid, fines_paid
+     FROM loan_payments WHERE loan_id = ? ORDER BY date DESC, id DESC`,
+    [loanId]
+  );
+
+  // Top-ups: the member's own figures, never the office's notes, reference,
+  // wallet or who entered it
+  const [topups] = await conn.query(
+    `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') as date, amount, arrears_interest, arrears_fines, cash_paid, settlement_payment_id
+     FROM loan_topups WHERE loan_id = ? ORDER BY date DESC, id DESC`,
+    [loanId]
+  );
+  const settles = new Map(topups.filter(u => u.settlement_payment_id).map(u => [Number(u.settlement_payment_id), u.id]));
+
+  const l = loanRows[0];
+  return {
+    ...l,
+    first_amount: Number(l.principal_amount) - topups.reduce((s, u) => s + Number(u.amount), 0),
+    topups: topups.map(u => ({
+      id: u.id,
+      date: u.date,
+      amount: Number(u.amount),
+      arrears_interest: Number(u.arrears_interest),
+      arrears_fines: Number(u.arrears_fines),
+      cash_paid: Number(u.cash_paid)
+    })),
+    principal_amount: Number(l.principal_amount),
+    principal_owed: Number(l.principal_owed),
+    interest_owed: Number(l.interest_owed),
+    fines_owed: Number(l.fines_owed),
+    is_migrated: Number(l.is_migrated),
+    guarantors: guarantors.map(g => g.full_name),
+    payments: payments.map(p => ({
+      ...p,
+      settles_topup_id: settles.get(Number(p.id)) ?? null,
+      principal_paid: Number(p.principal_paid),
+      interest_paid: Number(p.interest_paid),
+      fines_paid: Number(p.fines_paid)
+    }))
+  };
+}
+
+module.exports = { getMemberStatement, getLoanView };

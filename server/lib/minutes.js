@@ -999,17 +999,17 @@ async function notifySecretary(pool, tenant, reportId, authorMemberId) {
   const now = Date.now();
   if (now - (lastCommentPush.get(key) || 0) < 30 * 60 * 1000) return;
   try {
-    const [[sec]] = await pool.query(
-      `SELECT u.member_id FROM users u WHERE u.secretary_slot = 1 AND (u.is_active IS NULL OR u.is_active = 1) AND u.member_id IS NOT NULL`
-    );
-    if (!sec || sec.member_id === authorMemberId) return;
+    // The Secretary, and anyone else whose role manages meeting records
+    const { membersWith } = require('./permissions');
+    const to = (await membersWith('minutes.manage', pool)).filter((id) => id !== Number(authorMemberId));
+    if (!to.length) return;
     const [[v]] = await pool.query(
       'SELECT v.title, r.category FROM meeting_reports r JOIN meeting_report_versions v ON v.id = r.current_version_id WHERE r.id = ?',
       [reportId]
     );
     lastCommentPush.set(key, now);
     const agenda = v && v.category === 'agenda';
-    sendPushToMembers(pool, [sec.member_id], {
+    sendPushToMembers(pool, to, {
       title: agenda ? 'න්‍යාය පත්‍රයට යෝජනාවක් · New suggestion on the agenda' : 'සභා වාර්තාවට අදහසක් · New comment on the minutes',
       body: v ? v.title : '',
       data: { type: agenda ? 'agenda_secretary' : 'minutes_comment', report_id: Number(reportId), sam: tenant }

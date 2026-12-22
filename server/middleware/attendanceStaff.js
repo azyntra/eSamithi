@@ -1,5 +1,6 @@
 const { getPool } = require('../db');
 const { isAppAttendanceEnabled } = require('../lib/attendance');
+const { officerContext } = require('../lib/permissions');
 
 // Gate for the member app's attendance-staff routes. Runs after
 // memberAuthMiddleware. The permission is read from the database on every
@@ -8,16 +9,12 @@ const { isAppAttendanceEnabled } = require('../lib/attendance');
 // 15-minute token to lapse (requirements D2).
 async function attendancePermission(memberId) {
   const pool = getPool();
-  const [[member]] = await pool.query(
-    'SELECT app_staff_attendance, is_active, app_enabled FROM members WHERE id = ?',
-    [memberId]
-  );
-  if (!member) return { allowed: false, code: 'NOT_STAFF' };
-  const active = member.is_active === null || Number(member.is_active) === 1;
-  const enabled = member.app_enabled === null || Number(member.app_enabled) === 1;
-  if (!active || !enabled || Number(member.app_staff_attendance) !== 1) {
-    return { allowed: false, code: 'NOT_STAFF' };
-  }
+  // Attendance staff (members.app_staff_attendance), or a role with the
+  // attendance.mark permission while the society's Officer tools are on
+  // (docs/OFFICER-ROLES-REQUIREMENTS.md §8.3). officerContext also insists
+  // on an active member with app access.
+  const ctx = await officerContext(memberId, pool);
+  if (!ctx.permissions.has('attendance.mark')) return { allowed: false, code: 'NOT_STAFF' };
   if (!(await isAppAttendanceEnabled(pool))) return { allowed: false, code: 'FEATURE_OFF' };
   return { allowed: true };
 }

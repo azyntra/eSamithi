@@ -2,11 +2,12 @@ const express = require('express');
 const webPush = require('../lib/webPush');
 const { getPool } = require('../db');
 const { memberAuthMiddleware } = require('../middleware/memberAuth');
-const { getMemberStatement } = require('../lib/memberQueries');
+const { getMemberStatement, getLoanView } = require('../lib/memberQueries');
 const { accrueLoan, getRates } = require('../lib/loanAccrual');
 const { getSetting, isMigrationMode } = require('../lib/settings');
 const { attendancePermission } = require('../middleware/attendanceStaff');
 const { secretaryPermission, officerPosition } = require('../lib/officers');
+const { officerContext, officerAppEnabled } = require('../lib/permissions');
 const { VISIBLE_UNTIL_SQL } = require('../lib/announcements');
 const { societyToday } = require('../lib/attendance');
 
@@ -47,8 +48,14 @@ router.get('/profile', async (req, res, next) => {
     const secretary = await secretaryPermission(req.member.id).catch(() => ({ allowed: false }));
     if (secretary.allowed) permissions.push('minutes');
     const officer_position = await officerPosition(req.member.id).catch(() => null);
+    // Officer roles (docs/OFFICER-ROLES-REQUIREMENTS.md §8.3): `roles` and
+    // `officer_permissions` for the Officer card; `permissions` above keeps
+    // its two old names so older app builds keep their tools.
+    const officer = await officerContext(req.member.id).catch(() => null);
+    const roles = officer ? officer.roles.map((r) => ({ code: r.code, name_en: r.name_en, name_si: r.name_si })) : [];
+    const officer_permissions = officer ? [...officer.permissions] : [];
 
-    res.json({ ...members[0], is_active: members[0].is_active === null ? 1 : Number(members[0].is_active), dependents, permissions, officer_position });
+    res.json({ ...members[0], is_active: members[0].is_active === null ? 1 : Number(members[0].is_active), dependents, permissions, officer_position, roles, officer_permissions });
   } catch (err) { next(err); }
 });
 
@@ -260,60 +267,7 @@ router.get('/loans/:id(\\d+)', async (req, res, next) => {
     await accrueLoan(conn, id, interestRate, fineRate);
     await conn.commit();
 
-    const [loanRows] = await conn.query(
-      `SELECT l.id, l.principal_amount, l.principal_owed, l.interest_owed, l.fines_owed,
-              l.purpose, DATE_FORMAT(l.date_issued, '%Y-%m-%d') as date_issued, l.status, l.is_migrated
-       FROM loans l WHERE l.id = ?`,
-      [id]
-    );
-
-    // Guarantor names only — no NIC/phone of other members to the app
-    const [guarantors] = await conn.query(
-      `SELECT m.full_name FROM loan_guarantors lg JOIN members m ON lg.member_id = m.id WHERE lg.loan_id = ?`,
-      [id]
-    );
-
-    const [payments] = await conn.query(
-      `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') as date, principal_paid, interest_paid, fines_paid
-       FROM loan_payments WHERE loan_id = ? ORDER BY date DESC, id DESC`,
-      [id]
-    );
-
-    // Top-ups: the member's own figures, never the office's notes, reference,
-    // wallet or who entered it
-    const [topups] = await conn.query(
-      `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') as date, amount, arrears_interest, arrears_fines, cash_paid, settlement_payment_id
-       FROM loan_topups WHERE loan_id = ? ORDER BY date DESC, id DESC`,
-      [id]
-    );
-    const settles = new Map(topups.filter(u => u.settlement_payment_id).map(u => [Number(u.settlement_payment_id), u.id]));
-
-    const l = loanRows[0];
-    res.json({
-      ...l,
-      first_amount: Number(l.principal_amount) - topups.reduce((s, u) => s + Number(u.amount), 0),
-      topups: topups.map(u => ({
-        id: u.id,
-        date: u.date,
-        amount: Number(u.amount),
-        arrears_interest: Number(u.arrears_interest),
-        arrears_fines: Number(u.arrears_fines),
-        cash_paid: Number(u.cash_paid)
-      })),
-      principal_amount: Number(l.principal_amount),
-      principal_owed: Number(l.principal_owed),
-      interest_owed: Number(l.interest_owed),
-      fines_owed: Number(l.fines_owed),
-      is_migrated: Number(l.is_migrated),
-      guarantors: guarantors.map(g => g.full_name),
-      payments: payments.map(p => ({
-        ...p,
-        settles_topup_id: settles.get(Number(p.id)) ?? null,
-        principal_paid: Number(p.principal_paid),
-        interest_paid: Number(p.interest_paid),
-        fines_paid: Number(p.fines_paid)
-      }))
-    });
+    res.json(await getLoanView(conn, id));
   } catch (err) { await conn.rollback().catch(() => {}); next(err); } finally { conn.release(); }
 });
 
@@ -506,6 +460,28 @@ router.get('/society-info', async (_req, res, next) => {
     }
     res.json(info);
   } catch (err) { next(err); }
+});
+
+// GET /api/v1/me/society-officers — who holds which role, by name only
+// (OFFICER-ROLES §6.12). Empty until the society turns Officer tools on, so
+// the roles carried over from older settings never appear by surprise.
+router.get('/society-officers', async (_req, res, next) => {
+  try {
+    const pool = getPool();
+    if (!(await officerAppEnabled(pool))) return res.json({ enabled: false, officers: [] });
+    const [rows] = await pool.query(
+      `SELECT r.code, r.name_en, r.name_si, m.full_name
+       FROM member_roles mr
+       JOIN roles r ON r.id = mr.role_id AND r.active = 1
+       JOIN members m ON m.id = mr.member_id AND (m.is_active = 1 OR m.is_active IS NULL)
+       WHERE mr.ended_at IS NULL
+       ORDER BY r.sort ASC, mr.starts_on ASC, mr.id ASC`
+    );
+    res.json({ enabled: true, officers: rows.map((r) => ({ role: { code: r.code, name_en: r.name_en, name_si: r.name_si }, full_name: r.full_name })) });
+  } catch (err) {
+    if (err.code === 'ER_NO_SUCH_TABLE') return res.json({ enabled: false, officers: [] });
+    next(err);
+  }
 });
 
 // GET /api/v1/me/society-funds — society financial transparency for members:

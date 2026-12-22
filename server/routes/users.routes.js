@@ -5,6 +5,7 @@ const passwords = require('../lib/passwords');
 const sessions = require('../lib/staffSessions');
 const staffAuth = require('../lib/staffAuth');
 const officers = require('../lib/officers');
+const roles = require('../lib/roles');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -70,11 +71,14 @@ router.post('/', async (req, res, next) => {
     );
     if (Object.keys(changes).length) {
       const target = { id: result.insertId, full_name, role, is_active: 1, society_position: null, member_id: null };
+      const actor = await actorOf(req, conn);
       const applied = await officers.applyUserChanges(conn, target, changes, {
-        actor: await actorOf(req, conn),
+        actor,
         replaceSecretary: req.body.replace_secretary === true
       });
       newSecretary = applied.newSecretaryMemberId;
+      // The member's officer roles follow the Society Position (both stay in step)
+      await roles.syncFromUser(conn, target, { ...target, ...changes }, { userId: actor.id, name: actor.name });
     }
     await conn.commit();
     if (newSecretary) officers.notifyNewSecretary(getPool(), req.tenant, newSecretary);
@@ -107,10 +111,13 @@ router.patch('/:id', async (req, res, next) => {
       await conn.rollback();
       return res.status(404).json({ error: 'Unknown user' });
     }
+    const actor = await actorOf(req, conn);
     const { disabled, newSecretaryMemberId } = await officers.applyUserChanges(conn, target, changes, {
-      actor: await actorOf(req, conn),
+      actor,
       replaceSecretary: req.body.replace_secretary === true
     });
+    // The member's officer roles follow the Society Position (both stay in step)
+    await roles.syncFromUser(conn, target, { ...target, ...changes }, { userId: actor.id, name: actor.name });
     await conn.commit();
     if (newSecretaryMemberId) officers.notifyNewSecretary(getPool(), req.tenant, newSecretaryMemberId);
     // A disabled login must not keep a live web session
@@ -178,6 +185,11 @@ router.delete('/:id', async (req, res, next) => {
 
     const [[gone]] = await getPool().query('SELECT society_position, member_id FROM users WHERE id = ?', [id]);
     await getPool().execute('DELETE FROM users WHERE id = ?', [id]);
+    // A deleted office user's Society Position ends the member's matching role
+    if (gone && gone.society_position && gone.member_id) {
+      const actor = await actorOf(req, getPool());
+      await roles.syncFromUser(getPool(), gone, { society_position: null, member_id: gone.member_id }, { userId: actor.id, name: actor.name });
+    }
     // Keep the trail readable: a deleted Secretary loses the post (§3.4)
     if (gone && (gone.society_position || gone.member_id)) {
       await officers.logOfficerEvent(getPool(), { userId: id, field: 'deleted', before: gone.society_position, after: null, actor: await actorOf(req, getPool()) });

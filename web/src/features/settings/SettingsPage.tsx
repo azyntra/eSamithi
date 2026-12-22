@@ -24,6 +24,7 @@ import { formatCurrency } from '@/lib/format/currency'
 import { useT } from '@/lib/i18n'
 import { groupName, typeName } from '@/lib/i18n/typeName'
 import type { ExpenseType, IncomeType, SystemUser } from './api'
+import { OfficersTab } from './components/OfficersTab'
 import { SecurityTab } from './components/SecurityTab'
 import { TypeDialog } from './components/TypeDialog'
 import { AddUserDialog, EditUserDialog, POSITION_LABEL, ResetPasswordDialog } from './components/UserDialogs'
@@ -222,6 +223,7 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
           <TabsTrigger value="income">{t('settings.tabIncome')}</TabsTrigger>
           <TabsTrigger value="expense">{t('settings.tabExpense')}</TabsTrigger>
           <TabsTrigger value="users">{t('settings.tabSystem')}</TabsTrigger>
+          <TabsTrigger value="officers">{t('officers.tab')}</TabsTrigger>
           <TabsTrigger value="security">{t('settings.tabSecurity')}</TabsTrigger>
           <TabsTrigger value="about">{t('settings.tabAbout')}</TabsTrigger>
         </TabsList>
@@ -374,6 +376,10 @@ export function SettingsPage({ tab, onTabChange }: { tab: SettingsTab; onTabChan
               </div>
             </Card>
           )}
+        </TabsContent>
+
+        <TabsContent value="officers">
+          <OfficersTab isAdmin={isAdmin} />
         </TabsContent>
 
         <TabsContent value="security">

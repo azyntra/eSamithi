@@ -4,17 +4,20 @@ import { useT } from '../i18n'
 import { spacing, type as typeScale, usePalette } from '../theme'
 import { useType } from '../typography'
 import { useSocietyInfo } from '../api/hooks'
+import { useSocietyOfficers } from '../api/officer'
 import { formatCurrency } from '../lib/money'
-import { Button, DetailRow, ErrorView, GroupLabel, LogoTile, Screen, SkeletonCards, StaleBanner, useCardStyle } from '../ui'
+import { Avatar, Button, DetailRow, ErrorView, GroupLabel, LogoTile, Screen, SkeletonCards, StaleBanner, useCardStyle } from '../ui'
 
 // About the society (redesign §6.6.6): who they are, how to reach them, the
 // loan rules.
 export default function Society(): React.ReactElement {
-  const { t } = useT()
+  const { t, lang } = useT()
   const p = usePalette()
   const ty = useType()
   const card = useCardStyle()
   const society = useSocietyInfo()
+  // Who holds which role (OFFICER-ROLES §6.12): name and role only
+  const officers = useSocietyOfficers()
 
   if (society.isPending) return <Screen><SkeletonCards cards={2} /></Screen>
   if (society.isError && !society.data) {
@@ -58,6 +61,23 @@ export default function Society(): React.ReactElement {
                 </View>
               ) : null}
             </View>
+          </View>
+        </>
+      ) : null}
+
+      {officers.data && officers.data.officers.length > 0 ? (
+        <>
+          <GroupLabel>{t('mob.offSocietyOfficers')}</GroupLabel>
+          <View style={[card, { paddingHorizontal: spacing.lg }]}>
+            {officers.data.officers.map((o, i) => (
+              <View key={`${o.role.code}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 56, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.border }}>
+                <Avatar name={o.full_name} size={36} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: p.text, fontSize: typeScale.body, fontFamily: ty.family.semibold, lineHeight: ty.lh(typeScale.body) }}>{o.full_name}</Text>
+                  <Text style={{ color: p.textMuted, fontSize: typeScale.caption, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.caption) }}>{lang === 'si' ? o.role.name_si : o.role.name_en}</Text>
+                </View>
+              </View>
+            ))}
           </View>
         </>
       ) : null}
