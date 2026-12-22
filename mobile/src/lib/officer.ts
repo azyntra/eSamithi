@@ -26,7 +26,8 @@ const TOOLS: Array<OfficerTool & { permission?: string; officer?: string }> = [
   { key: 'members', officer: 'members.view', href: '/officer/members', icon: 'people-outline', label: 'mob.offToolMembers' },
   { key: 'loans', officer: 'loans.view', href: '/officer/loans', icon: 'cash-outline', label: 'mob.offToolLoans' },
   { key: 'money', officer: 'money.view', href: '/officer/money', icon: 'wallet-outline', label: 'mob.offToolMoney' },
-  { key: 'reports', officer: 'reports.view', href: '/officer/reports', icon: 'document-text-outline', label: 'mob.offToolReports' }
+  { key: 'reports', officer: 'reports.view', href: '/officer/reports', icon: 'document-text-outline', label: 'mob.offToolReports' },
+  { key: 'puruka', officer: 'puruka.moderate', href: '/officer/puruka', icon: 'storefront-outline', label: 'mob.offToolPuruka' }
 ]
 
 // The two tools every older build already had; anything else means the

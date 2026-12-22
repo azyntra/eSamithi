@@ -1605,7 +1605,27 @@ export const en = {
   'mob.offActRoleGiven': 'You became {role}',
   'mob.offActRoleEnded': 'Your role as {role} ended',
   'mob.offActByOffice': '{date} · by the office ({name})',
-  'mob.offSocietyOfficers': 'Society officers'
+  'mob.offSocietyOfficers': 'Society officers',
+  'mob.versionUpdate': 'App version {v} · update of {d}',
+  'mob.offToolPuruka': 'Puruka',
+  'mob.offPurukaReported': 'Reported',
+  'mob.offPurukaRemoved': 'Taken down',
+  'mob.offPurukaNoReported': 'No reported posts',
+  'mob.offPurukaNoRemoved': 'No posts taken down',
+  'mob.offPurukaReports': '{n} reports',
+  'mob.offPurukaReportsOne': '1 report',
+  'mob.offPurukaReasons': 'Reasons given: {reasons}',
+  'mob.offPurukaNoReason': 'No reason given',
+  'mob.offPurukaRemove': 'Take down',
+  'mob.offPurukaRestore': 'Bring back',
+  'mob.offPurukaView': 'Open post',
+  'mob.offPurukaRemoveAsk': 'Take down "{title}"? Members will no longer see it in Puruka.',
+  'mob.offPurukaRestoreAsk': 'Bring back "{title}"? Members will see it in Puruka again.',
+  'mob.offPurukaDone': 'Done',
+  'mob.offPurukaFail': 'Could not change the post. Please try again.',
+  'mob.offPurukaHint': 'Posts members reported. Reporters are not named here.',
+  'mob.offActPurukaRemove': 'Took down Puruka post "{title}"',
+  'mob.offActPurukaRestore': 'Brought back Puruka post "{title}"'
 }
 
 export type TranslationKey = keyof typeof en

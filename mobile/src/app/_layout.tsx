@@ -79,6 +79,7 @@ function RootNavigator(): React.ReactElement {
         <Stack.Screen name="officer/loan/[id]" options={{ title: t('nav.loans') }} />
         <Stack.Screen name="officer/money" options={{ title: t('mob.offToolMoney') }} />
         <Stack.Screen name="officer/reports" options={{ title: t('mob.offToolReports') }} />
+        <Stack.Screen name="officer/puruka" options={{ title: t('mob.offToolPuruka') }} />
         <Stack.Screen name="officer/activity" options={{ title: t('mob.offToolActivity') }} />
         <Stack.Screen name="receipt/[kind]/[id]" options={{ title: t('mob.rcptTitle') }} />
         <Stack.Screen name="profile" options={{ title: t('mob.myProfile') }} />

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import type { LoanDetail } from './hooks'
 
@@ -207,5 +207,42 @@ export function useSocietyOfficers() {
     queryKey: ['me', 'society-officers'],
     queryFn: async () => (await api.get<{ enabled: boolean; officers: SocietyOfficer[] }>('/me/society-officers')).data,
     staleTime: 10 * 60 * 1000
+  })
+}
+
+// Puruka moderation (puruka.moderate): posts members reported, and posts
+// taken down. Reporters stay anonymous here; the office sees their names.
+export type PurukaModList = 'reported' | 'removed'
+
+export interface PurukaModPost {
+  id: number
+  title: string
+  price: number | null
+  status: string
+  report_count: number
+  reasons: string[]
+  seller_name: string
+  seller_society_id: string
+  created_at: string
+}
+
+export function usePurukaModeration(list: PurukaModList) {
+  return useQuery({
+    queryKey: ['officer', 'puruka', list],
+    queryFn: async () => (await api.get<{ posts: PurukaModPost[] }>(`${BASE}/puruka`, { params: { list } })).data,
+    staleTime: STALE_MS
+  })
+}
+
+export function usePurukaModerate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, verb }: { id: number; verb: 'remove' | 'restore' }) =>
+      (await api.post<{ success: boolean; status: string }>(`${BASE}/puruka/${id}/${verb}`)).data,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['officer', 'puruka'] })
+      void qc.invalidateQueries({ queryKey: ['officer', 'activity'] })
+      void qc.invalidateQueries({ queryKey: ['puruka'] })
+    }
   })
 }
