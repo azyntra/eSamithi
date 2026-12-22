@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react'
-import { Alert, Switch, Text, View } from 'react-native'
+import { Alert, Switch, Text, View, Platform } from 'react-native'
 import { useRouter, type Href } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import Constants from 'expo-constants'
+import * as Updates from 'expo-updates'
 import * as SecureStore from 'expo-secure-store'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { BIOMETRIC_KEY, useAuth } from '../../auth/AuthContext'
 import { useT } from '../../i18n'
 import { useProfile, useSocietyInfo } from '../../api/hooks'
 import { useOfficer } from '../../lib/officer'
+import { formatDate } from '../../lib/date'
 import { radius, spacing, type as typeScale, usePalette, useThemeMode, type ThemeMode } from '../../theme'
 import { interFamily, useType } from '../../typography'
 import {
@@ -241,7 +243,10 @@ export default function Me(): React.ReactElement {
       <View style={{ alignItems: 'center', marginTop: spacing.xl, gap: spacing.sm }}>
         <LogoTile size={34} />
         <Text style={{ color: p.textMuted, fontSize: typeScale.micro, fontFamily: ty.family.regular, lineHeight: ty.lh(typeScale.micro) }}>
-          {t('mob.version', { v: Constants.expoConfig?.version ?? '1.0.0' })}
+          {/* The store version never changes with an over-the-air update, so name the update's date too */}
+          {Platform.OS !== 'web' && !Updates.isEmbeddedLaunch && Updates.createdAt
+            ? t('mob.versionUpdate', { v: Constants.expoConfig?.version ?? '1.0.0', d: formatDate(Updates.createdAt.toISOString()) })
+            : t('mob.version', { v: Constants.expoConfig?.version ?? '1.0.0' })}
         </Text>
       </View>
     </Screen>

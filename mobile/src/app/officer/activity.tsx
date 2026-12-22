@@ -23,6 +23,8 @@ export default function OfficerActivity(): React.ReactElement {
     const role = a.role_name ? (lang === 'si' ? a.role_name.si : a.role_name.en) : (a.role ?? '')
     if (a.action === 'role_assign') return { label: t('mob.offActRoleGiven', { role }), icon: 'ribbon-outline' }
     if (a.action === 'role_end') return { label: t('mob.offActRoleEnded', { role }), icon: 'close-circle-outline' }
+    if (a.action === 'puruka_remove') return { label: t('mob.offActPurukaRemove', { title: a.detail ?? '' }), icon: 'close-circle-outline' }
+    if (a.action === 'puruka_restore') return { label: t('mob.offActPurukaRestore', { title: a.detail ?? '' }), icon: 'checkmark-circle-outline' }
     return { label: a.detail || a.action, icon: 'checkmark-circle-outline' }
   }
   const when = (a: OfficerAction): string => {
