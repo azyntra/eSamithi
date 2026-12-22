@@ -53,6 +53,17 @@ export const en = {
     chipTitle: 'Contribution received', chipBody: 'Receipt sent to the member',
     dashAlt: 'The eSamithi office dashboard for a demo society: members, cash, fixed deposits and loans',
     phoneAlt: 'The eSamithi member app home screen',
+    // Owner-approved figures (spec decision D5): the numbers live in src/data/stats.ts
+    stats: {
+      title: 'eSamithi today', asOf: 'As of {month} {year}',
+      months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+      items: [
+        { label: 'Samithis on eSamithi', sub: 'Each with its own separate database' },
+        { label: 'Members on eSamithi', sub: 'Payments, loans and receipts in one place' },
+        { label: 'Languages', sub: 'Sinhala and English, switch any time' },
+        { label: 'Ways to use it', sub: 'Browser, desktop, Android and iPhone' }
+      ]
+    },
     replace: {
       kicker: 'What it replaces', title: 'Five books. One calm screen.', hint: 'Tap a book to see what it becomes.',
       all: 'Turn them all', back: 'Back to paper', paper: 'Paper', tap: 'Tap to turn',

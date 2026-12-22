@@ -43,7 +43,7 @@ This document specifies **esamithi.com: the product's own main website**. It has
 | D2 | Languages at launch | **Sinhala and English**, with Sinhala as the default for Sri Lankan visitors. Tamil in phase S5. |
 | D3 | Where the site is hosted | **The production server**, as a separate nginx site serving static files. A free static host is the alternative (§10.4). |
 | D4 | Can a society start on its own (self sign-up)? | **No.** At launch the site collects an enquiry, and the operator creates the society with the existing onboarding wizard. |
-| D5 | Live public numbers (societies, members, receipts)? | **Off** until the owner approves exact figures. When on, show rounded totals only, never any society's name. |
+| D5 | Live public numbers (societies, members, receipts)? | **Off** until the owner approves exact figures. When on, show rounded totals only, never any society's name. **Update 18 Dec 2026:** the owner approved fixed figures (15 samithis, 2,000+ members). The home page shows them in an "eSamithi today" band that counts up, from `site/src/data/stats.ts`, with "As of December 2026". No live endpoint. |
 | D6 | "Ask eSamithi" chat assistant on the site | **Phase S5**, built on Azyntra's own AI Chat Bot and answering only from the feature guide and FAQ. |
 | D7 | Testimonials and photos of real societies | **Only with written consent** from the people shown and their society committee. |
 | D8 | Where privacy and child-safety pages live | **Move them to esamithi.com/privacy and /child-safety**, and keep the old api.esamithi.com links working with permanent redirects. |
@@ -773,7 +773,7 @@ A footer toggle, **"Motion: Full / Lite / Off"**, lets anyone choose a tier, and
 | D2 | Launch languages | Sinhala + English; Tamil in S5 |
 | D3 | Hosting | Production nginx, static files, own certificate |
 | D4 | Self sign-up | No. Enquiry → operator creates the society. |
-| D5 | Public live numbers | Off |
+| D5 | Public live numbers | Off; fixed owner-approved figures on the home page since 18 Dec 2026 |
 | D6 | AI assistant | Phase S5, answers only from approved content |
 | D7 | Real testimonials and photos | Only with written consent; until then the approved village members photo only |
 | D8 | Policy pages | Move to esamithi.com with permanent redirects from the API domain |
@@ -847,6 +847,9 @@ A footer toggle, **"Motion: Full / Lite / Off"**, lets anyone choose a tier, and
 | iPhone web app at m.esamithi.com | Member app | Member PWA spec | ☐ |
 | Backup schedule (exact wording) | Security | `deploy/prod/backup.sh` + server cron | ☐ |
 | Hosting location | Security | Owner | ☐ |
+| 15 samithis on eSamithi (as of December 2026) | Home, "eSamithi today" | Owner, `site/src/data/stats.ts` | ☑ 18 Dec 2026 |
+| 2,000+ members on eSamithi (as of December 2026) | Home, "eSamithi today" | Owner, `site/src/data/stats.ts` | ☑ 18 Dec 2026 |
+| 2 languages; 4 ways to use it (browser, desktop, Android, iPhone) | Home, "eSamithi today" | Feature guide, Download page | ☐ |
 
 ## Appendix D — Current state checked on 10 December 2026
 

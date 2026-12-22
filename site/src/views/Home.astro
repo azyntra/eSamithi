@@ -1,5 +1,5 @@
 ---
-// Home (§5.1): hero → paper-to-light → two apps → features → films → trust →
+// Home (§5.1): hero → eSamithi today (numbers) → paper-to-light → two apps → features → films → trust →
 // people + steps → member corner → FAQ → final call.
 import { Image } from 'astro:assets'
 import Base from '../layouts/Base.astro'
@@ -13,6 +13,7 @@ import Laptop from '../components/devices/Laptop.astro'
 import Phone from '../components/devices/Phone.astro'
 import PhoneScreen from '../components/devices/PhoneScreen.astro'
 import FinalBand from '../components/FinalBand.astro'
+import Stats from '../components/Stats.astro'
 import dash from '../assets/screens/dashboard.jpg'
 import loans from '../assets/screens/loans.jpg'
 import appHome from '../assets/app/home.jpg'
@@ -64,6 +65,8 @@ const appsLd = [
       </div>
     </div>
   </section>
+
+  <Stats lang={lang} />
 
   <section class="section night replace" id="replace">
     <div class="dots"></div>

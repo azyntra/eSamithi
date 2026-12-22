@@ -1,0 +1,104 @@
+---
+// "eSamithi today" (spec decision D5): owner-approved totals that count up
+// the first time they scroll into view. The real figures are in the HTML, so
+// they show without script, to screen readers and with motion off.
+import { t, type Lang } from '../i18n'
+import { STATS } from '../data/stats'
+interface Props { lang: Lang }
+const { lang } = Astro.props
+const s = t(lang).home.stats
+const [year, month] = STATS.asOf.split('-').map(Number)
+const asOf = s.asOf.replace('{month}', s.months[month! - 1]!).replace('{year}', String(year))
+const fmt = new Intl.NumberFormat('en-US')
+---
+<section class="night stats" aria-labelledby="stats-title" data-stats>
+  <div class="wrap">
+    <div class="panel glass">
+      <div class="head">
+        <h2 id="stats-title" class="kicker">{s.title}</h2>
+        <span class="as-of">{asOf}</span>
+      </div>
+      <ul class="grid">
+        {STATS.figures.map((f, i) => {
+          const text = fmt.format(f.value)
+          return (
+            <li class="stat" style={`--i:${i}`}>
+              <span class="bar" aria-hidden="true"></span>
+              <p class="n" aria-hidden="true">
+                <span class="digits gt" data-count={f.value}>{text}</span>{f.plus && <span class="gt">+</span>}
+              </p>
+              <p class="label"><span class="sr-only">{text}{f.plus ? '+' : ''} </span>{s.items[i]!.label}</p>
+              <p class="sub">{s.items[i]!.sub}</p>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  .stats { padding-block: 0 clamp(40px, 6vw, 80px); }
+  .stats::before { content: ''; position: absolute; inset: -20% 10% 0; pointer-events: none;
+    background: radial-gradient(50% 60% at 50% 40%, rgba(43, 91, 255, .22), transparent 70%); }
+  .panel { padding: clamp(22px, 3.4vw, 40px); }
+  .head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; justify-content: space-between; }
+  .head .kicker { margin: 0; line-height: 1.4; }
+  .as-of { font-size: 14px; color: rgba(255, 255, 255, .66); }
+  .grid { list-style: none; margin: clamp(20px, 3vw, 32px) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(22px, 3vw, 36px); }
+  .stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .bar { display: block; width: 56px; height: 3px; border-radius: 3px; background: var(--grad-brand); margin-bottom: 14px; transform-origin: left; box-shadow: 0 0 18px rgba(0, 205, 184, .6); }
+  .n { font-size: clamp(44px, 4.6vw, 66px); font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; padding-bottom: 4px; }
+  .digits { display: inline-block; }
+  .label { margin-top: 6px; font-size: 18px; font-weight: 600; line-height: 1.35; color: #fff; }
+  .sub { font-size: 15px; line-height: 1.5; color: rgba(255, 255, 255, .7); }
+  @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .n { font-size: clamp(38px, 10.5vw, 60px); } }
+  @media (max-width: 360px) { .grid { grid-template-columns: 1fr; } }
+
+  /* Armed by the script only when motion is on: hidden until in view */
+  .stats[data-armed] .stat { opacity: 0; transform: translateY(16px); }
+  .stats[data-armed] .bar { transform: scaleX(0); }
+  .stats[data-armed].in .stat { opacity: 1; transform: none;
+    transition: opacity .6s var(--ease) calc(var(--i) * 140ms), transform .8s var(--ease) calc(var(--i) * 140ms); }
+  .stats[data-armed].in .bar { transform: none; transition: transform 1.5s var(--ease) calc(var(--i) * 140ms + 200ms); }
+  .digits.settle { animation: settle .5s var(--ease); }
+  @keyframes settle { 40% { transform: scale(1.06); } }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-stats]').forEach((root) => {
+    const html = document.documentElement
+    if (html.dataset.motion === 'still' || !('IntersectionObserver' in window)) return
+    const nums = Array.from(root.querySelectorAll<HTMLElement>('[data-count]'))
+    const fmt = new Intl.NumberFormat('en-US')
+    const show = (n: HTMLElement, v: number) => { n.textContent = fmt.format(v) }
+    let stopped = false
+    const finish = () => { stopped = true; nums.forEach((n) => show(n, Number(n.dataset.count))); root.classList.add('in') }
+    // Hold each number's final width (in em, so it follows the font size) so
+    // the '+' and the layout stay put while the digits count up
+    nums.forEach((n) => { n.style.minWidth = `${n.getBoundingClientRect().width / parseFloat(getComputedStyle(n).fontSize)}em` })
+    root.dataset.armed = ''
+    nums.forEach((n) => show(n, 0))
+    const run = () => {
+      root.classList.add('in')
+      const t0 = performance.now()
+      const left = new Set(nums)
+      const frame = (now: number) => {
+        if (stopped) return
+        nums.forEach((n, i) => {
+          if (!left.has(n)) return
+          // Starts with the card, eases out (exponential) over 1.8 s
+          const p = Math.min(1, Math.max(0, (now - t0 - 200 - i * 140) / 1800))
+          show(n, Math.round(Number(n.dataset.count) * (p === 1 ? 1 : 1 - Math.pow(2, -10 * p))))
+          if (p === 1) { left.delete(n); n.classList.add('settle') }
+        })
+        if (left.size) requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    }
+    const io = new IntersectionObserver(([e]) => { if (e?.isIntersecting) { io.disconnect(); run() } }, { threshold: 0.35 })
+    io.observe(root)
+    // Motion switched off in the footer: the final figures at once
+    document.addEventListener('esamithi:motion', () => { if (html.dataset.motion === 'still') { io.disconnect(); finish() } })
+  })
+</script>
