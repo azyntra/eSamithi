@@ -170,7 +170,7 @@ Each page lists its purpose, its sections in order, and acceptance criteria (AC)
 | H2 | **"What it replaces"**, the signature moment | Five paper objects sit in a row: member register, receipt book, loan ledger, cash book and attendance sheet. As the visitor scrolls, each one **turns into its digital screen**: the page "lifts", dissolves into light particles, and settles as a glass card showing the matching eSamithi screen. Each card has one line, for example "Receipt book → a printed or WhatsApp-ready receipt in seconds". On reduced motion, the before and after are shown side by side with a simple fade. |
 | H3 | **Two apps, one society** | A split view. **Office**: a laptop with the web app and desktop app, and "for the Secretary and Treasurer". **Members**: a phone with the member app, and "for every member, on their own phone". A live line joins them: when you tap "Record income" on the laptop, a notification drops onto the phone ("Contribution received · Receipt sent"), showing that the two halves are connected. |
 | H4 | **Feature tiles** | 8 to 10 tiles in a bento grid (different sizes): members, receipts, loans with interest and fines, financial hub, reports and annual accounts, attendance by membership card, meeting agendas and minutes, notices, Puruka exchange, Sinhala and English. Hovering or tapping a tile plays a 3–6 s silent loop cut from the real films. Each tile links to its feature page. |
-| H5 | **The films** | The office web app film (1 min 39 s) and the member app film (1 min 22 s), with posters. Videos load only when played. The 16:9 version plays on wide screens and the 9:16 version on phones. Includes the music credit line (§9.4). |
+| H5 | **The films** | The office web app film (2 min 13 s) and the member app film (1 min 56 s; both remade 21 December 2026), with posters. Videos load only when played. The 16:9 version plays on wide screens and the 9:16 version on phones. Includes the music credit line (§9.4). |
 | H6 | **"Your money is safe here"** | Three trust cards: each samithi has its own separate database; protected sign-in that locks after wrong passwords; every screen and printed document in Sinhala and English. A link to Security. |
 | H7 | **Real people** | The village members photo (already approved for azyntra.io) with a short caption. Replaced by real stories once consent is in place (D7). |
 | H8 | **How to start, in 3 steps** | 1 Your society gets its own space · 2 We help you move your paper books across · 3 Members install the app. A link to Get started. |
@@ -821,7 +821,7 @@ A footer toggle, **"Motion: Full / Lite / Off"**, lets anyone choose a tier, and
 | `home.hero.title` | Your samithi, without the paper books | කඩදාසි පොත් නැති ඔබේ සමිතිය |
 | `home.hero.sub` | Members, money, loans and meetings in one place, in Sinhala and English, on the office computer and every member's phone. | සාමාජිකයින්, මුදල්, ණය සහ රැස්වීම් එකම තැනක, සිංහලෙන් සහ ඉංග්‍රීසියෙන්, කාර්යාල පරිගණකයේත් සෑම සාමාජිකයෙකුගේම දුරකථනයේත්. |
 | `home.hero.cta` | Book a free demo | නොමිලේ පෙන්වීමක් ඉල්ලන්න |
-| `home.hero.film` | Watch the 90-second film | තත්පර 90ක වීඩියෝව බලන්න |
+| `home.hero.film` | Watch the 2-minute films | මිනිත්තු 2ක වීඩියෝ බලන්න |
 | `home.hero.member` | Are you a member? Get the app → | ඔබ සාමාජිකයෙක්ද? ඇප් එක ගන්න → |
 | `home.replace.title` | Five books. One calm screen. | පොත් පහක්. එක සන්සුන් තිරයක්. |
 | `home.replace.receipt` | Receipt book → a printed receipt in seconds | රිසිට් පොත → තත්පර කිහිපයකින් මුද්‍රිත රිසිට්පතක් |

@@ -10,10 +10,11 @@ mkdirSync(out, { recursive: true })
 // Exact file names (the film folders get tidied by hand, so no name patterns).
 const A = 'docs/promo-video/app-video/final/', W = 'docs/promo-video/web-video/final/'
 const files = [
-  [W + 'eSamithi-office-web-app-16x9.mp4', 'office-16x9.mp4'], [W + 'poster-16x9.jpg', 'office-16x9.jpg'],
-  [W + 'eSamithi-office-web-app-9x16.mp4', 'office-9x16.mp4'], [W + 'poster-9x16.jpg', 'office-9x16.jpg'],
-  [A + 'new-eSamithi-iPhone-app-02-16x9.mp4', 'member-16x9.mp4'], [A + 'poster-16x9.jpg', 'member-16x9.jpg'],
-  [A + 'eSamithi-iPhone-app-02-9x16.mp4', 'member-9x16.mp4'], [A + 'poster-9x16.jpg', 'member-9x16.jpg']
+  [W + 'eSamithi-office-web-app-2026-12-21-16x9.mp4', 'office-16x9.mp4'], [W + 'poster-2026-12-21-16x9.jpg', 'office-16x9.jpg'],
+  [W + 'eSamithi-office-web-app-2026-12-21-9x16.mp4', 'office-9x16.mp4'], [W + 'poster-2026-12-21-9x16.jpg', 'office-9x16.jpg'],
+  // The member film: the 21 Dec picture with the owner's music of 22 Dec
+  [A + 'eSamithi-member-app-2026-12-22-16x9.mp4', 'member-16x9.mp4'], [A + 'poster-2026-12-21-16x9.jpg', 'member-16x9.jpg'],
+  [A + 'eSamithi-member-app-2026-12-22-9x16.mp4', 'member-9x16.mp4'], [A + 'poster-2026-12-21-9x16.jpg', 'member-9x16.jpg']
 ]
 let missing = 0
 for (const [from, to] of files) {

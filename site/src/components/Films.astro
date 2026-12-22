@@ -11,9 +11,9 @@ const f = t(lang).film
 // v: bump when a film file is replaced, so browsers holding the old one
 // (/media/ is cached for 30 days) fetch the new cut.
 const films = [
-  { key: 'office', v: '1', poster: officeWide, credit: f.credit, ...f.office },
-  // The member film's new cut (Dec 2026) uses other music: no credit line.
-  { key: 'member', v: '2', poster: memberWide, credit: '', ...f.member }
+  { key: 'office', v: '2', poster: officeWide, credit: f.credit, ...f.office },
+  // The member film uses the owner's own music (cuts of 10 and 22 Dec 2026): no credit line.
+  { key: 'member', v: '3', poster: memberWide, credit: '', ...f.member }
 ].filter((x) => !only || x.key === only)
 ---
 <div class="films" data-films>

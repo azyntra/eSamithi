@@ -42,14 +42,14 @@ export const en = {
   film: {
     watch: 'Watch the film', close: 'Close the film', credit: 'Music: “Follow The Sun” by Luke Bergs & Waesto — Source: freetouse.com/music',
     musicOnly: 'Music only, with on-screen text in English and Sinhala.', transcript: 'What the film shows',
-    office: { title: 'The office web app', len: '1 min 39 s', lines: ['Your whole society at a glance.', 'Every member’s record, one search away.', 'Record a payment. Print the receipt.', 'Interest and fines, worked out for you.', 'Mark attendance with the membership card.', 'One notice, on every member’s phone.', 'Annual accounts, ready to print.', 'Fully in Sinhala — or English.'] },
-    member: { title: 'The member app', len: '1 min 22 s', lines: ['Your samithi, in your pocket.', 'Every payment, with a receipt.', 'Know exactly what you owe — anytime.', 'Death notices and meetings — instantly.', 'Read the agenda. Suggest before the meeting.', 'Meeting minutes for every member.', 'Buy and sell within your village.', 'Fully in Sinhala — or English.', 'Your membership card, always with you.'] }
+    office: { title: 'The office web app', len: '2 min 13 s', lines: ['Your whole society at a glance.', 'Every member’s record, one search away.', 'Record a payment. Print the receipt.', 'Interest and fines, worked out for you.', 'A member asks in the app. You top up the loan.', 'Mark attendance with the membership card.', 'One notice, on every member’s phone.', 'Give a member a role. Their tools appear in the app.', 'Annual accounts, ready to print.', 'Fully in Sinhala — or English.'] },
+    member: { title: 'The member app', len: '1 min 56 s', lines: ['Your samithi, in your pocket.', 'Every payment, with a receipt.', 'Know exactly what you owe — anytime.', 'Need a little more? Ask from your phone.', 'Death notices and meetings — instantly.', 'Read the agenda. Suggest before the meeting.', 'Meeting minutes for every member.', 'Buy and sell within your village.', 'Treasurer? The society’s money, wherever you are.', 'Find a member. Call or WhatsApp in one tap.', 'Monthly reports and arrears, ready to share.', 'Fully in Sinhala — or English.', 'Your membership card, always with you.'] }
   },
   home: {
     eyebrow: 'For welfare societies in Sri Lanka',
     h1a: 'Your samithi,', h1b: 'without the paper books',
     sub: 'Members, money, loans and meetings in one place, in Sinhala and English, on the office computer and every member’s phone.',
-    watch: 'Watch the 90-second film', memberLink: 'Are you a member? Get the app →',
+    watch: 'Watch the 2-minute films', memberLink: 'Are you a member? Get the app →',
     chipTitle: 'Contribution received', chipBody: 'Receipt sent to the member',
     dashAlt: 'The eSamithi office dashboard for a demo society: members, cash, fixed deposits and loans',
     phoneAlt: 'The eSamithi member app home screen',
