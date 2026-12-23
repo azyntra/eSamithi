@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Alert, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { useT } from '../../i18n'
+import { useT, type TranslationKey } from '../../i18n'
 import { spacing, type as typeScale, usePalette } from '../../theme'
 import { useType } from '../../typography'
 import { usePurukaModerate, usePurukaModeration, type PurukaModList, type PurukaModPost } from '../../api/officer'
@@ -71,11 +71,14 @@ export default function OfficerPuruka(): React.ReactElement {
     ])
   }
 
+  // Members pick a reason from a fixed list; show it in the reader's language
+  const REASONS: Record<string, TranslationKey> = { 'Not genuine': 'mob.pkReportFake', 'Already sold': 'mob.pkReportSold', Inappropriate: 'mob.pkReportBad' }
   const sub = (post: PurukaModPost): string => {
     const who = `${post.seller_name} · ${post.seller_society_id} · ${formatDate(String(post.created_at).slice(0, 10))}`
     if (list === 'removed') return who
-    const reasons = post.reasons.length ? t('mob.offPurukaReasons', { reasons: post.reasons.join(' · ') }) : t('mob.offPurukaNoReason')
-    return `${who}\n${reasons}`
+    const count = post.report_count === 1 ? t('mob.offPurukaReportsOne') : t('mob.offPurukaReports', { n: post.report_count })
+    const reasons = [...new Set(post.reasons)].map((r) => (REASONS[r] ? t(REASONS[r]) : r))
+    return `${who}\n${count} · ${reasons.length ? reasons.join(', ') : t('mob.offPurukaNoReason')}`
   }
 
   return (
@@ -94,9 +97,6 @@ export default function OfficerPuruka(): React.ReactElement {
             iconTone={list === 'removed' ? 'warning' : 'danger'}
             label={post.title}
             sublabel={sub(post)}
-            value={list === 'removed'
-              ? t('mob.offPurukaRestore')
-              : post.report_count === 1 ? t('mob.offPurukaReportsOne') : t('mob.offPurukaReports', { n: post.report_count })}
             onPress={() => open(post)}
           />
         </View>
