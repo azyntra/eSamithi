@@ -1649,7 +1649,6 @@ export const si: Partial<Record<TranslationKey, string>> = {
   'mob.offPurukaNoRemoved': 'ඉවත් කළ දැන්වීම් නැත',
   'mob.offPurukaReports': 'පැමිණිලි {n}',
   'mob.offPurukaReportsOne': 'පැමිණිලි 1',
-  'mob.offPurukaReasons': 'හේතු: {reasons}',
   'mob.offPurukaNoReason': 'හේතුවක් දී නැත',
   'mob.offPurukaRemove': 'ඉවත් කරන්න',
   'mob.offPurukaRestore': 'නැවත දමන්න',

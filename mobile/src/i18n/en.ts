@@ -1646,7 +1646,6 @@ export const en = {
   'mob.offPurukaNoRemoved': 'No posts taken down',
   'mob.offPurukaReports': '{n} reports',
   'mob.offPurukaReportsOne': '1 report',
-  'mob.offPurukaReasons': 'Reasons given: {reasons}',
   'mob.offPurukaNoReason': 'No reason given',
   'mob.offPurukaRemove': 'Take down',
   'mob.offPurukaRestore': 'Bring back',
