@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { ColumnDef, SortingState } from '@tanstack/react-table'
-import { AlertTriangle, Download, Eye, HandCoins, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, ClockAlert, Download, Eye, HandCoins, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DataTable } from '@/components/DataTable'
@@ -236,6 +236,9 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         description={t('loans.subtitle')}
         actions={
           <>
+            <Button variant="secondary" onClick={() => void navigate({ to: '/reports', search: { tab: 'arrears', arrears: 'months' } })}>
+              <ClockAlert /> {t('larr.open')}
+            </Button>
             <Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>
               <Download /> {t('ledger.exportCsv')}
             </Button>

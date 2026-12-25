@@ -129,10 +129,15 @@ function computeLoan({ opening, payments = [], adjustments = [], topups = [], un
   const anchorDay = Number(opening.anchorDay) || parseDateStr(opening.chargeDate).d;
   let lastCharge = opening.chargeDate;
   let next = shiftMonths(lastCharge, 1, anchorDay);
+  const charges = []; // each month's interest, for counting unpaid months (lib/loanArrears.js)
 
   const charge = () => {
     if (interest > 0 && fineRate > 0) fines += Math.round(interest * (fineRate / 100));
-    if (principal > 0 && interestRate > 0) interest += Math.round(principal * (interestRate / 100));
+    if (principal > 0 && interestRate > 0) {
+      const amount = Math.round(principal * (interestRate / 100));
+      interest += amount;
+      charges.push({ date: next, amount });
+    }
     lastCharge = next;
     next = shiftMonths(next, 1, anchorDay);
   };
@@ -196,7 +201,7 @@ function computeLoan({ opening, payments = [], adjustments = [], topups = [], un
   }
   while (next <= until) charge();
 
-  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, misfits, corrections, topups: raised };
+  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, misfits, corrections, topups: raised, charges };
 }
 
 // Undo the monthly charges that fell after `cutoff` (exclusive), assuming no
@@ -480,6 +485,9 @@ module.exports = {
   previewTopup,
   getRates,
   loadLoan,
+  loadReplayPayments,
+  loadAdjustments,
+  loadTopups,
   openingOf,
   computeLoan,
   unwindCharges,

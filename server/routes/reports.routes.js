@@ -7,6 +7,7 @@ router.use(authMiddleware);
 
 // The report queries live in lib/reports.js, shared with the officers' phones
 const { monthlyReport, annualReport, arrearsReport } = require('../lib/reports');
+const { loanArrearsReport } = require('../lib/loanArrears');
 
 // GET /api/v1/reports/monthly?year=2026&month=7
 router.get('/monthly', async (req, res, next) => {
@@ -27,6 +28,14 @@ router.get('/annual', async (req, res, next) => {
 router.get('/arrears', async (_req, res, next) => {
   try {
     res.json(await arrearsReport(getPool()));
+  } catch (err) { next(err); }
+});
+
+// GET /api/v1/reports/loan-arrears?months=3&as_of=2026-12-27 — members owing
+// more than `months` months of loan interest, today or on a coming meeting day
+router.get('/loan-arrears', async (req, res, next) => {
+  try {
+    res.json(await loanArrearsReport(getPool(), req.query));
   } catch (err) { next(err); }
 });
 

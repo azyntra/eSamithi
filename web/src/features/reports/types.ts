@@ -33,6 +33,34 @@ export interface ArrearsReport {
   membersWithoutFee: Array<{ id: number; society_id: string; full_name: string; phone: string | null }> | null
 }
 
+export interface LoanArrearsRow {
+  id: number
+  member_id: number
+  member_name: string | null
+  society_id: string | null
+  phone: string | null
+  ledger_page: string | null
+  last_payment_date: string | null
+  /** Monthly interest charges not fully paid */
+  months_unpaid: number
+  unpaid_since: string
+  /** What is left of the oldest month when part of it was paid; null = all of it */
+  oldest_part: number | null
+  principal_owed: number
+  interest_owed: number
+  fines_owed: number
+  guarantors: Array<{ full_name: string | null; society_id: string | null; phone: string | null }>
+}
+/** GET /reports/loan-arrears */
+export interface LoanArrearsReport {
+  months: number
+  as_of: string
+  open_loans: number
+  defaulted_loans: number
+  last_payment_entered: string | null
+  loans: LoanArrearsRow[]
+}
+
 export type AppUsageStatus = 'online' | 'active' | 'occasional' | 'dormant' | 'not_enrolled' | 'blocked'
 export interface AppUsageMember {
   id: number

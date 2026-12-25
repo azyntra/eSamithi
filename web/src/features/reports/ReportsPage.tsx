@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 import { filterUsage, STATUS_LABEL, usageRows } from './appUsage'
 import { AppUsageTab } from './AppUsageTab'
 import { buildIphonePosterHtml } from './iphonePoster'
+import { LoanArrearsTab } from './LoanArrearsTab'
 import { buildReportHtml, type ReportSection } from './print'
 import { useAnnualReport, useAppUsageReport, useArrearsReport, useMonthlyReport } from './queries'
 import type { CategoryRow, Summary } from './types'
@@ -119,6 +120,9 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
   const usageList = useMemo(() => (usage.data ? filterUsage(usage.data.members, usageFilter, usageQuery) : []), [usage.data, usageFilter, usageQuery])
   const [preview, setPreview] = useState<{ title: string; html: string } | null>(null)
 
+  // The "behind by months" list prints on its own, from its own buttons
+  const ownButtons = tab === 'arrears' && arrearsTab === 'months'
+
   const societyName = settings.data?.society_name || 'eSamithi'
   const address = settings.data?.society_address ?? null
   const phone = settings.data?.society_phone ?? null
@@ -179,6 +183,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
       return [
         {
           title: t('reports.overdueLoans', { count: a.overdueLoans.length }),
+          flow: true,
           headers: [t('reports.member'), t('common.phone'), t('reports.issued'), t('reports.principal'), t('reports.interest'), t('reports.fines'), t('reports.totalOwed')],
           align: ['left', 'left', 'left', 'right', 'right', 'right', 'right'],
           rows: a.overdueLoans.map((l) => [`${l.member_name} (${l.society_id})`, l.phone || '—', formatDate(l.date_issued, lang), formatCurrency(l.principal_owed), formatCurrency(l.interest_owed), formatCurrency(l.fines_owed), formatCurrency(l.principal_owed + l.interest_owed + l.fines_owed)])
@@ -191,6 +196,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
         },
         {
           title: t('reports.membersWithoutFee'),
+          flow: true,
           headers: [t('reports.societyId'), t('common.name'), t('common.phone')],
           rows: (a.membersWithoutFee ?? []).map((m) => [m.society_id, m.full_name, m.phone || '—']),
           note: a.membersWithoutFee === null ? t('reports.liveModeNote') : undefined
@@ -255,12 +261,16 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
                 <QrCode /> {t('reports.appIphonePoster')}
               </Button>
             )}
-            <Button variant="secondary" onClick={exportCsv} disabled={!sections}>
-              <FileDown /> {t('ledger.exportCsv')}
-            </Button>
-            <Button onClick={print} disabled={!sections} title={t('reports.printHint')}>
-              <Printer /> {t('reports.print')}
-            </Button>
+            {!ownButtons && (
+              <>
+                <Button variant="secondary" onClick={exportCsv} disabled={!sections}>
+                  <FileDown /> {t('ledger.exportCsv')}
+                </Button>
+                <Button onClick={print} disabled={!sections} title={t('reports.printHint')}>
+                  <Printer /> {t('reports.print')}
+                </Button>
+              </>
+            )}
           </>
         }
       />
@@ -374,6 +384,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
                     <TabsTrigger value="overdue">
                       {t('reports.tabOverdue')} <span className="tnum ml-1 rounded-full bg-muted px-1.5 text-[11px]">{arrears.data.overdueLoans.length}</span>
                     </TabsTrigger>
+                    <TabsTrigger value="months">{t('larr.tab')}</TabsTrigger>
                     <TabsTrigger value="fds">
                       {t('reports.tabFds')} <span className="tnum ml-1 rounded-full bg-muted px-1.5 text-[11px]">{arrears.data.fdsMaturing.length}</span>
                     </TabsTrigger>
@@ -426,6 +437,10 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
                         </TableBody>
                       </Table>
                     </Card>
+                  </TabsContent>
+
+                  <TabsContent value="months">
+                    <LoanArrearsTab society={{ societyName, address, phone }} onPreview={setPreview} />
                   </TabsContent>
 
                   <TabsContent value="fds">

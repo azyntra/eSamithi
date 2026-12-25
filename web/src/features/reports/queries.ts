@@ -12,6 +12,9 @@ export function useAnnualReport(year: number, enabled: boolean) {
 export function useArrearsReport(enabled: boolean) {
   return useQuery({ queryKey: qk.reports('arrears', {}), queryFn: reportsApi.arrears, enabled, staleTime: 0 })
 }
+export function useLoanArrearsReport(months: number, asOf: string) {
+  return useQuery({ queryKey: qk.reports('loan-arrears', { months, asOf }), queryFn: () => reportsApi.loanArrears(months, asOf), staleTime: 0, enabled: asOf !== '' })
+}
 // The one live report: it answers "who is on the app right now", so it polls
 // while its tab is open (and only then — `enabled` follows the active tab).
 export function useAppUsageReport(enabled: boolean) {
