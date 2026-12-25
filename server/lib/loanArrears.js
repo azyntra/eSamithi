@@ -1,5 +1,5 @@
 const { societyToday, dayOffset } = require('./attendance');
-const { computeLoan, shiftMonths, openingOf, getRates, loadLoan, loadReplayPayments, loadAdjustments, loadTopups } = require('./loanAccrual');
+const { shiftMonths, getRates, replayLoan } = require('./loanAccrual');
 
 // Members behind on their loan by more than N months (Reports → Arrears).
 //
@@ -76,17 +76,9 @@ async function loanArrearsReport(pool, q = {}, { today = societyToday() } = {}) 
 
   const loans = [];
   for (const row of open) {
-    const loan = await loadLoan(pool, row.id, { lock: false });
-    if (!loan) continue;
-    const opening = openingOf(loan);
-    const result = computeLoan({
-      opening,
-      payments: await loadReplayPayments(pool, row.id),
-      adjustments: await loadAdjustments(pool, row.id),
-      topups: await loadTopups(pool, row.id),
-      until: asOf,
-      ...rates
-    });
+    const replay = await replayLoan(pool, row.id, asOf, rates);
+    if (!replay) continue;
+    const { loan, opening, result } = replay;
     // An unknown issue date was saved as the starting date, so it says nothing
     // about how old the interest can be
     const issued = String(loan.date_issued || '').slice(0, 10);

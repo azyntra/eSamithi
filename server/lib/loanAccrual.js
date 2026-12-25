@@ -130,14 +130,18 @@ function computeLoan({ opening, payments = [], adjustments = [], topups = [], un
   let lastCharge = opening.chargeDate;
   let next = shiftMonths(lastCharge, 1, anchorDay);
   const charges = []; // each month's interest, for counting unpaid months (lib/loanArrears.js)
+  const entries = []; // everything that moved the balance, in order, as a ledger page (lib/loanLedger.js)
+  const enter = (kind, date, more) => entries.push({ kind, date, ...more, balance: { principal, interest, fines } });
 
   const charge = () => {
+    const was = { interest, fines };
     if (interest > 0 && fineRate > 0) fines += Math.round(interest * (fineRate / 100));
     if (principal > 0 && interestRate > 0) {
       const amount = Math.round(principal * (interestRate / 100));
       interest += amount;
       charges.push({ date: next, amount });
     }
+    if (interest !== was.interest || fines !== was.fines) enter('charge', next, { interest: interest - was.interest, fines: fines - was.fines });
     lastCharge = next;
     next = shiftMonths(next, 1, anchorDay);
   };
@@ -154,12 +158,14 @@ function computeLoan({ opening, payments = [], adjustments = [], topups = [], un
     if (p.kind === 'topup') {
       principal += Math.round(Number(p.amount));
       raised.push({ id: p.id, date: p.date, before, principal, nextCharge: next });
+      enter('topup', p.date, { id: p.id, amount: Math.round(Number(p.amount)) });
       continue;
     }
     if (p.kind === 'adjustment') {
       if (p.interest != null) interest = Math.max(0, Math.round(Number(p.interest)));
       if (p.fines != null) fines = Math.max(0, Math.round(Number(p.fines)));
       corrections.push({ id: p.id, date: p.date, before, after: { principal, interest, fines } });
+      enter('correction', p.date, { id: p.id });
       continue;
     }
     const amount = Math.round(Number(p.amount));
@@ -198,10 +204,11 @@ function computeLoan({ opening, payments = [], adjustments = [], topups = [], un
     interest -= interestPaid;
     principal -= principalPaid;
     splits.push({ id: p.id, date: p.date, before, fines: finesPaid, interest: interestPaid, principal: principalPaid, byHand: chosen != null, fineByHand: chosenFines != null });
+    enter('payment', p.date, { id: p.id, amount: finesPaid + interestPaid + principalPaid });
   }
   while (next <= until) charge();
 
-  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, misfits, corrections, topups: raised, charges };
+  return { principal, interest, fines, lastCharge, status: loanStatus(principal, interest, fines), splits, overpaid, misfits, corrections, topups: raised, charges, entries };
 }
 
 // Undo the monthly charges that fell after `cutoff` (exclusive), assuming no
@@ -394,6 +401,17 @@ async function syncLoan(conn, loanId, rates, { today = societyToday() } = {}) {
   return { ...loan, principal_owed: result.principal, interest_owed: result.interest, fines_owed: result.fines, last_accrual_date: result.lastCharge, status: result.status };
 }
 
+// One loan worked out up to `until`, for reports: nothing is locked or saved.
+async function replayLoan(conn, loanId, until, rates) {
+  const loan = await loadLoan(conn, loanId, { lock: false });
+  if (!loan) return null;
+  const opening = openingOf(loan);
+  const payments = await loadReplayPayments(conn, loanId);
+  const adjustments = await loadAdjustments(conn, loanId);
+  const topups = await loadTopups(conn, loanId);
+  return { loan, opening, payments, topups, result: computeLoan({ opening, payments, adjustments, topups, until, ...rates }) };
+}
+
 // What a payment of `amount` on `date` would do, without writing anything:
 // the balance on that date, the split, and whether it (or a later payment it
 // pushes forward) would pay more than was owed or leave a split by hand not
@@ -485,9 +503,7 @@ module.exports = {
   previewTopup,
   getRates,
   loadLoan,
-  loadReplayPayments,
-  loadAdjustments,
-  loadTopups,
+  replayLoan,
   openingOf,
   computeLoan,
   unwindCharges,

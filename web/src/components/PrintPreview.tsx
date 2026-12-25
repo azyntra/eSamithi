@@ -11,7 +11,7 @@ interface PrintPreviewProps {
   onOpenChange: (open: boolean) => void
   title: string
   html: string | null // receipt body html
-  wide?: boolean // A4 sheets (e.g. membership cards) rather than a receipt column
+  wide?: boolean | 'landscape' // A4 sheets (e.g. membership cards) rather than a receipt column
 }
 
 // Receipt / voucher preview in a sandboxed iframe; Enter or the button prints.
@@ -44,7 +44,7 @@ export function PrintPreview({ open, onOpenChange, title, html, wide = false }: 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn('flex max-h-[92vh] flex-col gap-3 p-0', wide ? 'sm:max-w-[820px]' : 'sm:max-w-[560px]')}>
+      <DialogContent className={cn('flex max-h-[92vh] flex-col gap-3 p-0', wide === 'landscape' ? 'sm:max-w-[min(1140px,95vw)]' : wide ? 'sm:max-w-[820px]' : 'sm:max-w-[560px]')}>
         <DialogHeader className="px-5 pt-5">
           <DialogTitle className="flex items-center gap-2">
             <Printer className="size-4 text-primary" /> {title}

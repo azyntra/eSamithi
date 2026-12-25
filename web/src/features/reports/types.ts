@@ -61,6 +61,39 @@ export interface LoanArrearsReport {
   loans: LoanArrearsRow[]
 }
 
+export interface LoanLedgerEntry {
+  kind: 'charge' | 'payment' | 'correction' | 'topup'
+  date: string
+  /** charge: what was added */
+  interest?: number
+  fines?: number
+  /** payment: money paid; topup: money lent */
+  amount?: number
+  bill_no?: string | null
+  balance: { principal: number; interest: number; fines: number }
+}
+export interface LoanLedgerLoan {
+  id: number
+  society_id: string | null
+  member_name: string | null
+  ledger_page: string | null
+  date_issued: string
+  status: 'Active' | 'Overdue' | 'Defaulted'
+  principal_amount: number
+  principal_owed: number
+  interest_owed: number
+  fines_owed: number
+  last_payment_date: string | null
+  /** The figures the entries start from */
+  opening: { date: string; principal: number; interest: number; fines: number }
+  entries: LoanLedgerEntry[]
+}
+/** GET /reports/loan-ledger */
+export interface LoanLedgerReport {
+  as_of: string
+  loans: LoanLedgerLoan[]
+}
+
 export type AppUsageStatus = 'online' | 'active' | 'occasional' | 'dormant' | 'not_enrolled' | 'blocked'
 export interface AppUsageMember {
   id: number

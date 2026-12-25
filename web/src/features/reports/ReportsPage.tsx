@@ -536,7 +536,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
         )}
       </Tabs>
 
-      <PrintPreview open={preview !== null} onOpenChange={(o) => !o && setPreview(null)} title={preview?.title ?? ''} html={preview?.html ?? null} />
+      <PrintPreview wide={ownButtons && 'landscape'} open={preview !== null} onOpenChange={(o) => !o && setPreview(null)} title={preview?.title ?? ''} html={preview?.html ?? null} />
     </>
   )
 }

@@ -14,6 +14,8 @@ export interface ReportSection {
   note?: string
   /** Columns that must stay on one line (dates, amounts) */
   nowrap?: number[]
+  /** Column widths in percent, so several tables line up */
+  widths?: number[]
   /** A long list: start under the heading and run on to the next page */
   flow?: boolean
 }
@@ -33,14 +35,14 @@ export function buildReportHtml(opts: { societyName: string; address?: string | 
   const section = (s: ReportSection): string => {
     const align = (i: number) => (s.align?.[i] === 'right' ? 'text-align:right;' : '')
     const wrap = (i: number) => (s.nowrap?.includes(i) ? 'white-space:nowrap;' : 'white-space:pre-line;')
-    const th = s.headers.map((h, i) => `<th style="border:1px solid #999;padding:5px 7px;background:#f1f5f9;font-size:11px;${align(i)}">${esc(h)}</th>`).join('')
+    const th = s.headers.map((h, i) => `<th style="border:1px solid #999;padding:5px 7px;background:#f1f5f9;font-size:11px;${s.widths ? `width:${s.widths[i]}%;` : ''}${align(i)}">${esc(h)}</th>`).join('')
     const body = s.rows.length
       ? s.rows.map((r) => `<tr style="break-inside:avoid;">${r.map((c, i) => `<td style="border:1px solid #ccc;padding:5px 7px;font-size:11.5px;${wrap(i)}${align(i)}">${esc(c)}</td>`).join('')}</tr>`).join('')
       : `<tr><td colspan="${s.headers.length}" style="border:1px solid #ccc;padding:14px;text-align:center;color:#666;font-size:11.5px;">${esc(pt('reports.noEntries'))}</td></tr>`
     const foot = s.footer ? `<tr>${s.footer.map((c, i) => `<td style="border:1px solid #999;padding:6px 7px;font-size:12px;font-weight:700;background:#f8fafc;${s.nowrap?.includes(i) ? 'white-space:nowrap;' : ''}${align(i)}">${esc(c)}</td>`).join('')}</tr>` : ''
     return `
       <section style="margin-bottom:18px;${s.flow ? '' : 'break-inside:avoid;'}">
-        <h2 style="font-size:13px;font-weight:700;margin:0 0 6px;">${esc(s.title)}</h2>
+        <h2 style="break-after:avoid;font-size:13px;font-weight:700;margin:0 0 6px;">${esc(s.title)}</h2>
         <table style="width:100%;border-collapse:collapse;">
           <thead style="display:table-header-group;">${th ? `<tr>${th}</tr>` : ''}</thead>
           <tbody>${body}${foot}</tbody>

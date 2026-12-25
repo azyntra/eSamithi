@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { ColumnDef, SortingState } from '@tanstack/react-table'
-import { AlertTriangle, ClockAlert, Download, Eye, HandCoins, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, ClockAlert, Download, Eye, HandCoins, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DataTable } from '@/components/DataTable'
@@ -23,6 +23,7 @@ import { useT } from '@/lib/i18n'
 import { IssueLoanSheet } from './components/IssueLoanSheet'
 import { LoanKindChooser, type LoanKind } from './components/LoanKindChooser'
 import { MigrateLoanSheet } from './components/MigrateLoanSheet'
+import { PrintLedgerDialog } from './components/PrintLedgerDialog'
 import { RepayLoanDialog } from './components/RepayLoanDialog'
 import { useDeleteLoan, useLoans } from './queries'
 import { balanceOf, isOpen, loanCheckRows, staleEntrySince, type Loan } from './types'
@@ -45,6 +46,7 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
     void navigate({ search: (prev) => ({ ...prev, create: undefined }), replace: true })
   }, [create]) // eslint-disable-line react-hooks/exhaustive-deps
   const [repaying, setRepaying] = useState<Loan | null>(null)
+  const [ledgerOpen, setLedgerOpen] = useState(false)
   const [deleting, setDeleting] = useState<Loan | null>(null)
 
   useEffect(() => {
@@ -239,6 +241,9 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
             <Button variant="secondary" onClick={() => void navigate({ to: '/reports', search: { tab: 'arrears', arrears: 'months' } })}>
               <ClockAlert /> {t('larr.open')}
             </Button>
+            <Button variant="secondary" onClick={() => setLedgerOpen(true)} disabled={rows.length === 0}>
+              <Printer /> {t('lled.open')}
+            </Button>
             <Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>
               <Download /> {t('ledger.exportCsv')}
             </Button>
@@ -292,6 +297,7 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
 
       <IssueLoanSheet open={entry === 'new'} onOpenChange={(o) => !o && setEntry(null)} loans={rows} headerSlot={migration ? <LoanKindChooser value="new" onChange={setEntry} /> : undefined} onTopUp={(loan, cents) => { setEntry(null); void navigate({ to: '/loans/$loanId', params: { loanId: loan.id }, search: { topup: cents } }) }} />
       <MigrateLoanSheet open={entry === 'existing'} onOpenChange={(o) => !o && setEntry(null)} loans={rows} headerSlot={<LoanKindChooser value="existing" onChange={setEntry} />} />
+      <PrintLedgerDialog open={ledgerOpen} onOpenChange={setLedgerOpen} />
       <RepayLoanDialog loan={repaying} onOpenChange={(o) => !o && setRepaying(null)} />
 
       <ConfirmDialog
