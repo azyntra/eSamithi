@@ -211,6 +211,8 @@
   "lpay.csvStartFine": "ආරම්භක දඩ",
   "lpay.csvStartInterest": "ආරම්භක පොලිය",
   "lpay.csvStartPrincipal": "ආරම්භක මුල් මුදල",
+  "lpay.csvSumOpen": "ගෙවා අවසන් නොවූ ණය {count}හි එකතුව",
+  "lpay.csvSumAll": "සියලු ණය {count}හි එකතුව",
   "lpay.csvTotalNow": "දැනට මුළු ශේෂය",
   "lpay.exported": "ණය {count}ක් නිර්යාත කරන ලදී",
   "lpay.finePart": "දඩයට",

@@ -211,6 +211,8 @@
   "lpay.csvStartFine": "Starting fine",
   "lpay.csvStartInterest": "Starting interest",
   "lpay.csvStartPrincipal": "Starting principal",
+  "lpay.csvSumOpen": "Total of {count} loans not paid off",
+  "lpay.csvSumAll": "Total of all {count} loans",
   "lpay.csvTotalNow": "Total now",
   "lpay.exported": "{count} loans exported",
   "lpay.finePart": "To fine",

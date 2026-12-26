@@ -27,7 +27,7 @@ import { MigrateLoanSheet } from './components/MigrateLoanSheet'
 import { PrintLedgerDialog } from './components/PrintLedgerDialog'
 import { RepayLoanDialog } from './components/RepayLoanDialog'
 import { useDeleteLoan, useLoans } from './queries'
-import { balanceOf, isOpen, loanCheckRows, staleEntrySince, type Loan } from './types'
+import { balanceOf, isOpen, loanCheckRows, loanCheckTotals, staleEntrySince, type Loan } from './types'
 import { compareSocietyIds, memberLabel } from '@/lib/members'
 
 export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: string; dir: 'asc' | 'desc'; create?: boolean }) {
@@ -68,7 +68,7 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         t('ltop.csvCount'), t('ltop.csvTotal'), t('ltop.csvCash'),
         t('lpay.csvPrincipalNow'), t('lpay.csvInterestNow'), t('lpay.csvFineNow'), t('lpay.csvTotalNow'), t('common.status'), t('lpg.label')
       ],
-      loanCheckRows(rows, compareSocietyIds)
+      [...loanCheckRows(rows, compareSocietyIds), ...loanCheckTotals(rows, (kind, count) => t(kind === 'open' ? 'lpay.csvSumOpen' : 'lpay.csvSumAll', { count }))]
     )
     downloadCsv(`loans-${todayIso()}.csv`, csv)
     toast.success(t('lpay.exported', { count: rows.length }))

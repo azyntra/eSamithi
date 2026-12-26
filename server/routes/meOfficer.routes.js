@@ -286,6 +286,8 @@ router.get('/reports/:name', requireOfficer('reports.view'), async (req, res, ne
     if (name === 'annual') return res.json(await annualReport(pool, req.query));
     if (name !== 'arrears') throw notFound('No such report');
     const r = await arrearsReport(pool);
+    // The paper book page is for the office only
+    r.overdueLoans = r.overdueLoans.map(({ ledger_page, ...rest }) => rest);
     // Phone numbers only for officers who may call members
     if (!req.officer.permissions.has('members.contact')) {
       r.overdueLoans = r.overdueLoans.map(({ phone, ...rest }) => rest);

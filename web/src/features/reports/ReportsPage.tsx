@@ -184,9 +184,10 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
         {
           title: t('reports.overdueLoans', { count: a.overdueLoans.length }),
           flow: true,
-          headers: [t('reports.member'), t('common.phone'), t('reports.issued'), t('reports.principal'), t('reports.interest'), t('reports.fines'), t('reports.totalOwed')],
-          align: ['left', 'left', 'left', 'right', 'right', 'right', 'right'],
-          rows: a.overdueLoans.map((l) => [`${l.member_name} (${l.society_id})`, l.phone || '—', formatDate(l.date_issued, lang), formatCurrency(l.principal_owed), formatCurrency(l.interest_owed), formatCurrency(l.fines_owed), formatCurrency(l.principal_owed + l.interest_owed + l.fines_owed)])
+          nowrap: [1, 2, 3, 4, 5, 6, 7],
+          headers: [t('reports.member'), t('lpg.label'), t('common.phone'), t('reports.issued'), t('reports.principal'), t('reports.interest'), t('reports.fines'), t('reports.totalOwed')],
+          align: ['left', 'left', 'left', 'left', 'right', 'right', 'right', 'right'],
+          rows: a.overdueLoans.map((l) => [`${l.member_name} (${l.society_id})`, l.ledger_page || '—', l.phone || '—', formatDate(l.date_issued, lang), formatCurrency(l.principal_owed), formatCurrency(l.interest_owed), formatCurrency(l.fines_owed), formatCurrency(l.principal_owed + l.interest_owed + l.fines_owed)])
         },
         {
           title: t('reports.fdsMaturing', { count: a.fdsMaturing.length }),
@@ -219,7 +220,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
 
   const print = () => {
     if (!sections) return
-    setPreview({ title: `${title}${periodLabel ? ` — ${periodLabel}` : ''}`, html: buildReportHtml({ societyName, address, phone, title, period: periodLabel || undefined, sections }) })
+    setPreview({ title: `${title}${periodLabel ? ` — ${periodLabel}` : ''}`, html: buildReportHtml({ societyName, address, phone, title, period: periodLabel || undefined, landscape: tab === 'arrears', sections }) })
   }
 
   const exportCsv = () => {
@@ -403,6 +404,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
                         <TableHeader>
                           <TableRow>
                             <TableHead>{t('reports.member')}</TableHead>
+                            <TableHead>{t('lpg.label')}</TableHead>
                             <TableHead>{t('common.phone')}</TableHead>
                             <TableHead>{t('reports.issued')}</TableHead>
                             <TableHead className="text-right">{t('reports.principal')}</TableHead>
@@ -414,7 +416,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
                         <TableBody>
                           {arrears.data.overdueLoans.length === 0 ? (
                             <TableRow>
-                              <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
+                              <TableCell colSpan={8} className="py-6 text-center text-muted-foreground">
                                 {t('reports.noOverdue')}
                               </TableCell>
                             </TableRow>
@@ -425,12 +427,13 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
                                   <div className="font-medium">{memberLabel({ full_name: l.member_name }, t('members.unnamed'))}</div>
                                   <div className="tnum text-[11px] text-muted-foreground">{l.society_id}</div>
                                 </TableCell>
+                                <TableCell className="tnum font-semibold">{l.ledger_page || '—'}</TableCell>
                                 <TableCell className="tnum">{l.phone ? <span className="inline-flex items-center gap-1"><Phone className="size-3" />{l.phone}</span> : '—'}</TableCell>
                                 <TableCell className="tnum whitespace-nowrap">{formatDate(l.date_issued, lang)}</TableCell>
-                                <TableCell className="tnum text-right">{formatCurrency(l.principal_owed)}</TableCell>
-                                <TableCell className="tnum text-right">{formatCurrency(l.interest_owed)}</TableCell>
-                                <TableCell className="tnum text-right text-danger">{formatCurrency(l.fines_owed)}</TableCell>
-                                <TableCell className="tnum text-right font-bold">{formatCurrency(l.principal_owed + l.interest_owed + l.fines_owed)}</TableCell>
+                                <TableCell className="tnum text-right whitespace-nowrap">{formatCurrency(l.principal_owed)}</TableCell>
+                                <TableCell className="tnum text-right whitespace-nowrap">{formatCurrency(l.interest_owed)}</TableCell>
+                                <TableCell className="tnum text-right whitespace-nowrap text-danger">{formatCurrency(l.fines_owed)}</TableCell>
+                                <TableCell className="tnum text-right whitespace-nowrap font-bold">{formatCurrency(l.principal_owed + l.interest_owed + l.fines_owed)}</TableCell>
                               </TableRow>
                             ))
                           )}
@@ -536,7 +539,7 @@ export function ReportsPage({ tab, arrearsTab, usageFilter, year, month, onChang
         )}
       </Tabs>
 
-      <PrintPreview wide={ownButtons && 'landscape'} open={preview !== null} onOpenChange={(o) => !o && setPreview(null)} title={preview?.title ?? ''} html={preview?.html ?? null} />
+      <PrintPreview wide={tab === 'arrears' && 'landscape'} open={preview !== null} onOpenChange={(o) => !o && setPreview(null)} title={preview?.title ?? ''} html={preview?.html ?? null} />
     </>
   )
 }

@@ -8,7 +8,7 @@ import { api, http, HttpResponse, mockApi } from '@/test/msw'
 import { compareSocietyIds } from '@/lib/members'
 import { RepayLoanDialog } from './components/RepayLoanDialog'
 import { LoanPage } from './LoanPage'
-import { loanCheckRows, staleEntrySince, type Loan, type LoanDetail } from './types'
+import { loanCheckRows, loanCheckTotals, staleEntrySince, type Loan, type LoanDetail } from './types'
 
 // Paper bills entered late, with their real dates (server lib/loanAccrual.js)
 
@@ -219,5 +219,15 @@ describe('loan helpers', () => {
     const rows = loanCheckRows([{ ...LOAN, id: 9, member_society_id: '10' }, { ...LOAN, id: 8, member_society_id: '2' }, LOAN], compareSocietyIds)
     expect(rows.map((r) => r[0])).toEqual(['01', '2', '10'])
     expect(rows[0]).toEqual(['01', 'Test Borrower', '2024-07-02', '100000.00', '2026-09-19', '100000.00', '2000.00', '0.00', 1, '2000.00', '2026-10-17', 0, 0, '0.00', '0.00', '100000.00', '6000.00', '300.00', '106300.00', 'Overdue', ''])
+  })
+
+  it('adds up the loans not paid off, and the whole list when some are', () => {
+    const label = (k: string, n: number) => `${k} ${n}`
+    const paid = { ...LOAN, id: 9, status: 'Paid' as const, principal_owed: 0, interest_owed: 0, fines_owed: 0 }
+    const [open, all] = loanCheckTotals([LOAN, { ...LOAN, id: 8 }, paid], label)
+    expect(open).toEqual(['', 'open 2', '', '200000.00', '', '', '', '', '', '4000.00', '', '', '', '0.00', '0.00', '200000.00', '12000.00', '600.00', '212600.00', '', ''])
+    expect([all![1], all![3], all![18]]).toEqual(['all 3', '300000.00', '212600.00'])
+    expect(open).toHaveLength(loanCheckRows([LOAN], compareSocietyIds)[0]!.length)
+    expect(loanCheckTotals([LOAN], label)).toHaveLength(1)
   })
 })

@@ -283,6 +283,21 @@ export function loanCheckRows(loans: Loan[], compareIds: (a?: string | null, b?:
     ])
 }
 
+/** The money columns of loanCheckRows added up, under the same headers. The
+ *  first line is the loans not paid off, as on the printed loan ledger; loans
+ *  paid off only add a second line for the whole list. */
+export function loanCheckTotals(loans: Loan[], label: (kind: 'open' | 'all', count: number) => string): (string | number)[][] {
+  const line = (kind: 'open' | 'all', of: Loan[]) => {
+    const rs = (pick: (l: Loan) => number | undefined) => (of.reduce((s, l) => s + (pick(l) ?? 0), 0) / 100).toFixed(2)
+    return [
+      '', label(kind, of.length), '', rs((l) => l.principal_amount), '', '', '', '', '', rs((l) => l.payments_since_total), '', '', '', rs((l) => l.topup_total), rs((l) => l.topup_cash),
+      rs((l) => l.principal_owed), rs((l) => l.interest_owed), rs((l) => l.fines_owed), rs(balanceOf), '', ''
+    ]
+  }
+  const unpaid = loans.filter((l) => l.status !== 'Paid')
+  return [line('open', unpaid), ...(unpaid.length < loans.length ? [line('all', loans)] : [])]
+}
+
 const DAY_MS = 86_400_000
 
 /** The newest payment date across all loans, when it is more than `days` old

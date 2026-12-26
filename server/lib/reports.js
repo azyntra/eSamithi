@@ -72,7 +72,7 @@ async function annualReport(pool, q = {}) {
 // (once live) members with no membership fee recorded
 async function arrearsReport(pool) {
   const [overdueLoans] = await pool.query(
-    `SELECT l.id, l.principal_owed, l.interest_owed, l.fines_owed, l.date_issued,
+    `SELECT l.id, l.principal_owed, l.interest_owed, l.fines_owed, l.date_issued, l.ledger_page,
               m.full_name as member_name, m.society_id, m.phone
        FROM loans l JOIN members m ON m.id = l.member_id
        WHERE l.status = 'Overdue'

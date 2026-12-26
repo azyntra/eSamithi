@@ -266,7 +266,10 @@ test('society money and reports give the office\'s own numbers', async () => {
   const late = cArrears.body.overdueLoans.find((l) => l.id === overdueLoanId);
   assert.ok(late);
   assert.strictEqual(late.phone, undefined);
+  // The paper book page is for the office only
+  assert.strictEqual('ledger_page' in late, false);
   const officeArrears = await call('GET', '/reports/arrears', adminToken);
+  assert.strictEqual('ledger_page' in officeArrears.body.overdueLoans[0], true);
   assert.strictEqual(cArrears.body.overdueLoans.length, officeArrears.body.overdueLoans.length);
   assert.strictEqual((await call('GET', '/me/officer/reports/nope', mt.committee)).status, 404);
 });
