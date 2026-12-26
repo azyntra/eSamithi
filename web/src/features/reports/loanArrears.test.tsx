@@ -34,14 +34,15 @@ describe('loan arrears list', () => {
 
   it('totals the arrears and prints phones and guarantors only when asked', () => {
     const plain = arrearsSection(REPORT, { phone: false, guarantors: false }, en, 'en')
-    expect(plain.rows[0].slice(0, 3)).toEqual([1, 'Test Borrower (01)\nLedger page 42', 5])
-    expect(plain.footer?.slice(5)).toEqual(['14,000.00', '1,300.00', '15,300.00', '150,000.00'])
-    expect(plain.rows[1][1]).toContain('Rs. 40.00 left of the month of 10 Sep 2026')
+    expect(plain.rows[0].slice(0, 4)).toEqual([1, '42', 'Test Borrower (01)', 5])
+    expect(plain.footer?.slice(6)).toEqual(['14,000.00', '1,300.00', '15,300.00', '150,000.00'])
+    expect(plain.rows[1][1]).toBe('—')
+    expect(plain.rows[1][2]).toContain('Rs. 40.00 left of the month of 10 Sep 2026')
     expect(plain.note).toContain('no payment is recorded')
     expect(plain.rows[0]).toHaveLength(plain.headers.length)
     expect(plain.footer).toHaveLength(plain.headers.length)
     const full = arrearsSection(REPORT, { phone: true, guarantors: true }, en, 'en')
-    expect(full.rows[0][1]).toBe('Test Borrower (01)\nLedger page 42\n0700000001\nGuarantors: Test Guarantor (02)')
+    expect(full.rows[0][2]).toBe('Test Borrower (01)\n0700000001\nGuarantors: Test Guarantor (02)')
   })
 
   it('exports plain numbers', () => {

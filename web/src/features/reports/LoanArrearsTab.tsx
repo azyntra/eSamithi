@@ -119,6 +119,7 @@ export function LoanArrearsTab({ society, onPreview }: Props) {
             <TableHeader>
               <TableRow>
                 <TableHead>{t('reports.member')}</TableHead>
+                <TableHead>{t('lpg.label')}</TableHead>
                 <TableHead className="text-right">{t('larr.months')}</TableHead>
                 <TableHead>{t('larr.since')}</TableHead>
                 <TableHead>{t('larr.lastPaid')}</TableHead>
@@ -131,7 +132,7 @@ export function LoanArrearsTab({ society, onPreview }: Props) {
             <TableBody>
               {loans.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-6 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-6 text-center text-muted-foreground">
                     {t('larr.none', { n: months })}
                   </TableCell>
                 </TableRow>
@@ -143,13 +144,14 @@ export function LoanArrearsTab({ society, onPreview }: Props) {
                         {memberLabel({ full_name: l.member_name }, t('members.unnamed'))}
                       </Link>
                       <div className="tnum text-[11px] text-muted-foreground">
-                        {[l.society_id, l.phone, l.ledger_page && t('larr.page', { page: l.ledger_page })].filter(Boolean).join(' · ')}
+                        {[l.society_id, l.phone].filter(Boolean).join(' · ')}
                       </div>
                     </TableCell>
+                    <TableCell className="tnum font-semibold">{l.ledger_page || '—'}</TableCell>
                     <TableCell className="tnum text-right font-bold">{l.months_unpaid}</TableCell>
                     <TableCell className="tnum whitespace-nowrap">
                       {formatDate(l.unpaid_since, lang)}
-                      {l.oldest_part != null && <div className="text-[11px] text-muted-foreground">{t('larr.part', { amount: formatRupees(l.oldest_part) })}</div>}
+                      {l.oldest_part != null && <div className="max-w-28 text-[11px] whitespace-normal text-muted-foreground">{t('larr.part', { amount: formatRupees(l.oldest_part) })}</div>}
                     </TableCell>
                     <TableCell className="tnum whitespace-nowrap">{l.last_payment_date ? formatDate(l.last_payment_date, lang) : '—'}</TableCell>
                     <TableCell className="tnum text-right whitespace-nowrap">{formatCurrency(l.interest_owed)}</TableCell>
@@ -163,7 +165,7 @@ export function LoanArrearsTab({ society, onPreview }: Props) {
             {loans.length > 0 && (
               <TableFooter>
                 <TableRow>
-                  <TableCell colSpan={4} className="font-semibold">
+                  <TableCell colSpan={5} className="font-semibold">
                     {t('common.total')}
                   </TableCell>
                   <TableCell className="tnum text-right whitespace-nowrap">{total((l) => l.interest_owed)}</TableCell>

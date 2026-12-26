@@ -2,11 +2,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { LoansPage } from '@/features/loans/LoansPage'
 import { flag, oneOf, str } from '@/lib/router/search'
 
-const sortOf = oneOf(['date_issued', 'principal_amount', 'balance'] as const)
+const sortOf = oneOf(['date_issued', 'ledger_page', 'principal_amount', 'balance'] as const)
 const dirOf = oneOf(['asc', 'desc'] as const)
 
 export const Route = createFileRoute('/_app/loans/')({
-  validateSearch: (search: Record<string, unknown>): { q?: string; sort?: 'date_issued' | 'principal_amount' | 'balance'; dir?: 'asc' | 'desc'; create?: 1 } => ({
+  validateSearch: (search: Record<string, unknown>): { q?: string; sort?: 'date_issued' | 'ledger_page' | 'principal_amount' | 'balance'; dir?: 'asc' | 'desc'; create?: 1 } => ({
     q: str(search.q),
     sort: sortOf(search.sort),
     dir: dirOf(search.dir),

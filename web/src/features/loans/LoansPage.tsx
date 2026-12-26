@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { ColumnDef, SortingState } from '@tanstack/react-table'
-import { AlertTriangle, ClockAlert, Download, Eye, HandCoins, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, BookOpen, ClockAlert, Download, Eye, HandCoins, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DataTable } from '@/components/DataTable'
@@ -21,6 +21,7 @@ import { formatDate, todayIso } from '@/lib/format/dates'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useT } from '@/lib/i18n'
 import { IssueLoanSheet } from './components/IssueLoanSheet'
+import { LedgerPagesDialog } from './components/LedgerPagesDialog'
 import { LoanKindChooser, type LoanKind } from './components/LoanKindChooser'
 import { MigrateLoanSheet } from './components/MigrateLoanSheet'
 import { PrintLedgerDialog } from './components/PrintLedgerDialog'
@@ -47,6 +48,7 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
   }, [create]) // eslint-disable-line react-hooks/exhaustive-deps
   const [repaying, setRepaying] = useState<Loan | null>(null)
   const [ledgerOpen, setLedgerOpen] = useState(false)
+  const [pagesOpen, setPagesOpen] = useState(false)
   const [deleting, setDeleting] = useState<Loan | null>(null)
 
   useEffect(() => {
@@ -95,7 +97,11 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         cmp = String(a.member_society_id ?? '').localeCompare(String(b.member_society_id ?? ''), undefined, { numeric: true })
         if (cmp === 0) cmp = new Date(b.date_issued).getTime() - new Date(a.date_issued).getTime()
       } else if (sort === 'date_issued') cmp = new Date(a.date_issued).getTime() - new Date(b.date_issued).getTime()
-      else if (sort === 'principal_amount') cmp = a.principal_amount - b.principal_amount
+      else if (sort === 'ledger_page') {
+        // Loans with no page yet stay at the end either way
+        if (!a.ledger_page || !b.ledger_page) return Number(!a.ledger_page) - Number(!b.ledger_page)
+        cmp = a.ledger_page.localeCompare(b.ledger_page, undefined, { numeric: true })
+      } else if (sort === 'principal_amount') cmp = a.principal_amount - b.principal_amount
       else cmp = balanceOf(a) - balanceOf(b)
       return dir === 'asc' ? cmp : -cmp
     })
@@ -128,6 +134,13 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
         )
       },
       {
+        id: 'ledger_page',
+        accessorFn: (l) => l.ledger_page ?? '',
+        header: t('lpg.label'),
+        meta: { width: '6rem' },
+        cell: ({ row }) => <span className="tnum font-semibold">{row.original.ledger_page || '—'}</span>
+      },
+      {
         id: 'member_id',
         // TanStack Table only offers sorting on columns with an accessor
         accessorFn: (l) => l.member_society_id ?? '',
@@ -136,22 +149,23 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
           const l = row.original
           return (
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex">
                 <Link to="/loans/$loanId" params={{ loanId: l.id }} className="truncate font-medium hover:text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
                   {memberLabel({ full_name: l.member_name }, t('members.unnamed'))}
                 </Link>
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span className="tnum">
+                  {l.member_society_id && <span className="font-semibold text-foreground">{l.member_society_id}</span>}
+                  {l.member_society_id && l.member_nic ? ' · ' : ''}
+                  {l.member_nic}
+                </span>
                 {Number(l.is_migrated) === 1 && (
                   <Badge variant="neutral" title={t('loans.migratedHint')}>
                     {t('loans.migrated')}
                   </Badge>
                 )}
                 {(l.topup_count ?? 0) > 0 && <Badge variant="info">{t('ltop.badge')}</Badge>}
-              </div>
-              <div className="truncate text-xs text-muted-foreground">
-                {l.member_society_id && <span className="tnum font-semibold text-foreground">{l.member_society_id}</span>}
-                {l.member_society_id && l.member_nic ? ' · ' : ''}
-                <span className="tnum">{l.member_nic}</span>
-                {l.ledger_page ? ` · ${t('lpg.short', { page: l.ledger_page })}` : ''}
               </div>
             </div>
           )
@@ -244,6 +258,9 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
             <Button variant="secondary" onClick={() => setLedgerOpen(true)} disabled={rows.length === 0}>
               <Printer /> {t('lled.open')}
             </Button>
+            <Button variant="secondary" onClick={() => setPagesOpen(true)} disabled={rows.length === 0}>
+              <BookOpen /> {t('lpg.many')}
+            </Button>
             <Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>
               <Download /> {t('ledger.exportCsv')}
             </Button>
@@ -297,6 +314,7 @@ export function LoansPage({ q, sort, dir, create = false }: { q: string; sort: s
 
       <IssueLoanSheet open={entry === 'new'} onOpenChange={(o) => !o && setEntry(null)} loans={rows} headerSlot={migration ? <LoanKindChooser value="new" onChange={setEntry} /> : undefined} onTopUp={(loan, cents) => { setEntry(null); void navigate({ to: '/loans/$loanId', params: { loanId: loan.id }, search: { topup: cents } }) }} />
       <MigrateLoanSheet open={entry === 'existing'} onOpenChange={(o) => !o && setEntry(null)} loans={rows} headerSlot={<LoanKindChooser value="existing" onChange={setEntry} />} />
+      <LedgerPagesDialog open={pagesOpen} onOpenChange={setPagesOpen} loans={rows} />
       <PrintLedgerDialog open={ledgerOpen} onOpenChange={setLedgerOpen} />
       <RepayLoanDialog loan={repaying} onOpenChange={(o) => !o && setRepaying(null)} />
 

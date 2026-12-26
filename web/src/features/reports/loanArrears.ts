@@ -24,14 +24,14 @@ export function arrearsSection(r: LoanArrearsReport, opts: { phone: boolean; gua
   return {
     title: `${t('larr.summary', { count: r.loans.length, total: r.open_loans })} · ${t('larr.rupees')}`,
     flow: true,
-    nowrap: [0, 2, 3, 4, 5, 6, 7, 8],
-    headers: [t('larr.no'), t('reports.member'), t('larr.months'), t('larr.since'), t('larr.lastPaid'), t('larr.interest'), t('reports.fines'), t('larr.arrears'), t('larr.balance')],
-    align: ['left', 'left', 'right', 'left', 'left', 'right', 'right', 'right', 'right'],
+    nowrap: [0, 1, 3, 4, 5, 6, 7, 8, 9],
+    headers: [t('larr.no'), t('lpg.label'), t('reports.member'), t('larr.months'), t('larr.since'), t('larr.lastPaid'), t('larr.interest'), t('reports.fines'), t('larr.arrears'), t('larr.balance')],
+    align: ['left', 'left', 'left', 'right', 'left', 'left', 'right', 'right', 'right', 'right'],
     rows: r.loans.map((l, i) => [
       i + 1,
+      l.ledger_page || '—',
       [
         `${memberLabel({ full_name: l.member_name }, t('members.unnamed'))}${l.society_id ? ` (${l.society_id})` : ''}`,
-        l.ledger_page ? t('larr.page', { page: l.ledger_page }) : '',
         l.oldest_part != null ? t('larr.partPrint', { date: formatDate(l.unpaid_since, lang), amount: formatRupees(l.oldest_part) }) : '',
         opts.phone ? (l.phone ?? '') : '',
         opts.guarantors && l.guarantors.length ? t('larr.guarantors', { names: l.guarantors.map((g) => person(g, t('members.unnamed'))).join(', ') }) : ''
@@ -46,7 +46,7 @@ export function arrearsSection(r: LoanArrearsReport, opts: { phone: boolean; gua
       formatRupees(arrearsOf(l)),
       formatRupees(l.principal_owed)
     ]),
-    footer: r.loans.length ? ['', t('common.total'), '', '', '', sum((l) => l.interest_owed), sum((l) => l.fines_owed), sum(arrearsOf), sum((l) => l.principal_owed)] : undefined,
+    footer: r.loans.length ? ['', '', t('common.total'), '', '', '', sum((l) => l.interest_owed), sum((l) => l.fines_owed), sum(arrearsOf), sum((l) => l.principal_owed)] : undefined,
     note: [t('larr.rule'), r.loans.some((l) => !l.last_payment_date) ? t('larr.noPayment') : '', r.defaulted_loans > 0 ? t('larr.defaulted', { n: r.defaulted_loans }) : ''].filter(Boolean).join(' ')
   }
 }

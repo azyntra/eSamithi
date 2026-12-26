@@ -52,7 +52,7 @@ test.describe('loans', () => {
     await page.getByRole('button', { name: /balance owed/i }).click()
     await expect(page).toHaveURL(/dir=asc/)
 
-    const name = (await (await firstDataRow(page)).locator('td').nth(1).innerText()).trim().split('\n')[0]!
+    const name = (await (await firstDataRow(page)).locator('td').nth(2).innerText()).trim().split('\n')[0]!
     await page.getByRole('textbox', { name: /search/i }).fill(name.slice(0, 5))
     await expect(page).toHaveURL(/q=/)
     await expect(await firstDataRow(page)).toContainText(name.slice(0, 5))
