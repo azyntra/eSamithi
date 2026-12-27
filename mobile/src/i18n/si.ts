@@ -1416,7 +1416,7 @@ export const si: Partial<Record<TranslationKey, string>> = {
   'mob.mmRecUploaded': 'පටිගත කිරීම උඩුගත කළා',
   'mob.updTitle': 'නව සංස්කරණයක් තිබේ',
   'mob.updBody': 'eSamithi {version} දැන් Play Store හි ඇත, නිවැරදි කිරීම් සහ නව විශේෂාංග සමඟ. කරුණාකර යෙදුම යාවත්කාලීන කරන්න.',
-  'mob.updBodyRequired': 'මෙම eSamithi සංස්කරණය පැරණි බැවින් නිසි ලෙස ක්‍රියා නොකරයි. කරුණාකර Play Store වෙතින් {version} වෙත යාවත්කාලීන කරන්න.',
+  'mob.updBodyRequired': 'eSamithi {version} දැන් Play Store හි ඇත. ඉදිරියට යාමට යෙදුම යාවත්කාලීන කරන්න. Play Store හි “Update” ඔබා, අවසන් වූ පසු “Open” ඔබන්න.',
   'mob.updNow': 'දැන් යාවත්කාලීන කරන්න',
   'mob.updLater': 'පසුව',
   'mob.agAdd': 'න්‍යාය පත්‍රයක් එක් කරන්න',
