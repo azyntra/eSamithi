@@ -42,3 +42,25 @@ test('a malformed file is ignored', () => {
   fs.writeFileSync(release.FILE, '{ not json');
   assert.strictEqual(release.publicView().latest, null);
 });
+
+// The script that switches the popup on (scripts/announceAppVersion.js)
+const { execFileSync } = require('node:child_process');
+const announce = (...args) => {
+  execFileSync(process.execPath, [path.join(__dirname, '../scripts/announceAppVersion.js'), ...args], { env: process.env, timeout: 20000 });
+  return JSON.parse(fs.readFileSync(release.FILE, 'utf8'));
+};
+
+test('announcing a release makes every older phone update, with no Later', () => {
+  release.write({ latest: '1.6.1', minimum: '1.5.0', updated_at: 'now', notified: { '1.6.1': 'now' } });
+  const r = announce('--latest', '1.7.0');
+  assert.strictEqual(r.latest, '1.7.0');
+  assert.strictEqual(r.minimum, '1.7.0');
+  assert.strictEqual(announce('--latest', '1.8.0', '--dry-run').latest, '1.7.0');
+});
+
+test('--off stops the popup and keeps the log of sent pushes', () => {
+  assert.strictEqual(announce('--off', '--dry-run').latest, '1.7.0');
+  const r = announce('--off');
+  assert.deepStrictEqual([r.latest, r.minimum], [null, null]);
+  assert.strictEqual(r.notified['1.6.1'], 'now');
+});

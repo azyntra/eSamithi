@@ -1444,7 +1444,7 @@ export const en = {
   'mob.mmRecUploaded': 'Recording uploaded',
   'mob.updTitle': 'A new version is available',
   'mob.updBody': 'eSamithi {version} is on Play Store, with fixes and new features. Please update the app.',
-  'mob.updBodyRequired': 'This version of eSamithi is too old to keep working properly. Please update to {version} from Play Store.',
+  'mob.updBodyRequired': 'eSamithi {version} is on Play Store. Please update to continue. In Play Store press “Update”, then “Open”.',
   'mob.updNow': 'Update now',
   'mob.updLater': 'Later',
   'mob.updWebBody': 'A new version of eSamithi is ready. Reload to start using it.',
